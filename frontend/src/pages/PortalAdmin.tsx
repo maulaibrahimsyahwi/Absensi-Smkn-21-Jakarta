@@ -1,25 +1,21 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  Users,
   UserPlus,
   BarChart3,
   ClipboardCheck,
   ShieldAlert,
   Camera,
   BookOpen,
-  Clock,
-  Calendar,
-  User,
-  ChevronRight,
-  UserRound,
   CalendarDays,
-  Flag,
-  Database,
-  GraduationCap,
   Laptop,
+  GraduationCap,
+  Database,
   HardDrive,
   Building2,
+  ChevronRight,
+  UserRound,
+  Clock,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
@@ -37,6 +33,11 @@ import ModalExportLaporanSudin from "../components/admin/ModalExportLaporanSudin
 import { liburService } from "../services/liburService";
 import { useRealtimeSubscription } from "../services/realtimeService";
 import { HolidayStatusResponse } from "../types/libur";
+import {
+  getStoredIdleTimeout,
+  IdleTimeoutOption,
+  IDLE_TIMEOUT_CHANGE_EVENT,
+} from "../utils/idleTimeout";
 
 interface SummaryData {
   total_siswa: number;
@@ -61,6 +62,104 @@ interface SummaryData {
     [key: string]: any;
   }>;
 }
+
+/* ------------------------------------------------------------------ */
+/* Komponen kecil                                                      */
+/* ------------------------------------------------------------------ */
+
+function StatLink({
+  to,
+  label,
+  value,
+  hint,
+}: {
+  to: string;
+  label: string;
+  value: React.ReactNode;
+  hint?: string;
+}) {
+  return (
+    <Link
+      to={to}
+      className="group bg-white p-4 sm:p-5 hover:bg-slate-50 transition-colors"
+    >
+      <div className="flex items-center justify-between">
+        <p className="text-xs text-slate-500">{label}</p>
+        <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-600 group-hover:translate-x-0.5 transition" />
+      </div>
+      <p className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-slate-900">
+        {value}
+      </p>
+      {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
+    </Link>
+  );
+}
+
+interface MenuRowProps {
+  icon: React.ElementType;
+  title: string;
+  desc: string;
+  to?: string;
+  onClick?: () => void;
+  dot?: string;
+  action?: string;
+}
+
+function MenuRow({
+  icon: Icon,
+  title,
+  desc,
+  to,
+  onClick,
+  dot,
+  action,
+}: MenuRowProps) {
+  const cls =
+    "group w-full flex items-center gap-3 py-3.5 text-left border-b border-slate-200 cursor-pointer";
+  const content = (
+    <>
+      <span className="w-9 h-9 rounded-md bg-slate-100 text-slate-600 grid place-items-center shrink-0 group-hover:bg-slate-900 group-hover:text-white transition-colors">
+        <Icon className="w-4 h-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 text-sm font-medium text-slate-900">
+          <span className="truncate">{title}</span>
+          {dot && (
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`}
+              aria-hidden
+            />
+          )}
+        </span>
+        <span className="block text-xs text-slate-500 truncate">{desc}</span>
+      </span>
+      {action && (
+        <span className="hidden sm:inline text-xs text-slate-400 group-hover:text-slate-700 transition-colors">
+          {action}
+        </span>
+      )}
+      <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-700 group-hover:translate-x-0.5 transition shrink-0" />
+    </>
+  );
+  return to ? (
+    <Link to={to} className={cls}>
+      {content}
+    </Link>
+  ) : (
+    <button type="button" onClick={onClick} className={cls}>
+      {content}
+    </button>
+  );
+}
+
+const statusDot = (status: string) =>
+  status === "Tepat Waktu"
+    ? "bg-emerald-500"
+    : status === "Terlambat"
+      ? "bg-amber-500"
+      : "bg-blue-500";
+
+/* ------------------------------------------------------------------ */
 
 export default function PortalAdmin() {
   const navigate = useNavigate();
@@ -103,6 +202,27 @@ export default function PortalAdmin() {
   const [notification, setNotification] =
     useState<ToastNotificationProps["notification"]>(null);
 
+  // Pengaturan Waktu Idle Layar
+  const [idleTimeoutMinutes, setIdleTimeoutMinutes] =
+    useState<IdleTimeoutOption>(() => getStoredIdleTimeout());
+
+  useEffect(() => {
+    const handleSync = (e: Event) => {
+      const custom = e as CustomEvent<IdleTimeoutOption>;
+      if (custom.detail !== undefined) {
+        setIdleTimeoutMinutes(custom.detail);
+      } else {
+        setIdleTimeoutMinutes(getStoredIdleTimeout());
+      }
+    };
+    window.addEventListener(IDLE_TIMEOUT_CHANGE_EVENT, handleSync);
+    window.addEventListener("storage", handleSync);
+    return () => {
+      window.removeEventListener(IDLE_TIMEOUT_CHANGE_EVENT, handleSync);
+      window.removeEventListener("storage", handleSync);
+    };
+  }, []);
+
   // Live Clock (WIB)
   const [currentTimeStr, setCurrentTimeStr] = useState<string>("");
 
@@ -122,7 +242,6 @@ export default function PortalAdmin() {
     return () => clearInterval(interval);
   }, []);
 
-  // Tanggal Hari Ini (Format Indonesia)
   const todayIndoStr = new Date().toLocaleDateString("id-ID", {
     weekday: "long",
     day: "numeric",
@@ -130,7 +249,7 @@ export default function PortalAdmin() {
     year: "numeric",
   });
 
-  // Fetch Ringkasan Statistik Sekolah, Notifikasi Pengajuan Izin, Status PJJ & Hari Libur
+  // Ringkasan statistik, notifikasi izin, status PJJ & hari libur
   const fetchSummary = useCallback(async () => {
     setLoading(true);
     try {
@@ -178,7 +297,7 @@ export default function PortalAdmin() {
     fetchSummary();
   }, [fetchSummary]);
 
-  // Sinkronisasi data otomatis secara realtime lintas tab & perangkat admin
+  // Sinkronisasi realtime lintas tab & perangkat admin
   useRealtimeSubscription(
     ["presensi", "izin", "pelanggaran", "piket", "siswa", "libur", "pjj"],
     () => {
@@ -191,27 +310,39 @@ export default function PortalAdmin() {
     setIsProfileModalOpen(true);
   };
 
+  // Status operasional hari ini -> titik + teks
+  const liburBadge = liburStatusToday
+    ? liburStatusToday.is_holiday
+      ? {
+          dot: "bg-rose-500",
+          label: liburStatusToday.holiday_event?.nama
+            ? `Libur: ${liburStatusToday.holiday_event.nama}`
+            : "Sekolah libur",
+        }
+      : liburStatusToday.is_special_school_day
+        ? {
+            dot: "bg-amber-500",
+            label: `Masuk khusus: ${liburStatusToday.holiday_event?.nama || "Kegiatan"}`,
+          }
+        : liburStatusToday.is_weekend
+          ? { dot: "bg-slate-400", label: "Akhir pekan" }
+          : { dot: "bg-emerald-500", label: "Aktif pembelajaran" }
+    : null;
+
+  const val = (v: React.ReactNode) => (loading ? "–" : v);
+
   return (
-    <div className="min-h-screen py-5 sm:py-8 px-3.5 sm:px-6 max-w-6xl mx-auto space-y-4 sm:space-y-6">
-      {/* Toast Notification Seragam */}
+    <div className="min-h-screen max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-10">
       <ToastNotification
         notification={notification}
         onClose={() => setNotification(null)}
       />
 
-      {/* Header Profil Administrator (Hero Card) */}
-      <div className="bg-gradient-to-br from-slate-900 via-purple-950 to-indigo-950 rounded-3xl p-5 sm:p-8 text-white shadow-xl shadow-purple-950/20 relative">
-        {/* Dekorasi blur diisolasi dalam wrapper */}
-        <div className="absolute inset-0 overflow-hidden rounded-3xl pointer-events-none">
-          <div className="absolute top-0 right-0 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl -mr-20 -mt-20" />
-          <div className="absolute bottom-0 left-0 w-80 h-80 bg-indigo-500/10 rounded-full blur-3xl -ml-20 -mb-20" />
-        </div>
-
-        {/* Konten Header: Responsif Mobile & Tablet */}
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          {/* Sisi Kiri: Foto Profil & Info Admin */}
-          <div className="flex items-center gap-3.5 sm:gap-5 min-w-0 flex-1">
-            <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-white backdrop-blur-md shadow-inner shrink-0 overflow-hidden">
+      {/* Identitas */}
+      <header className="space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-slate-100 text-slate-400 grid place-items-center shrink-0 overflow-hidden">
               {user?.foto_profil ? (
                 <img
                   src={user.foto_profil}
@@ -219,68 +350,19 @@ export default function PortalAdmin() {
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <UserRound className="w-8 h-8 sm:w-11 sm:h-11 text-purple-300" />
+                <UserRound className="w-6 h-6" />
               )}
             </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight truncate sm:whitespace-normal">
+            <div className="min-w-0">
+              <p className="text-xs text-slate-500">Administrator</p>
+              <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 truncate">
                 {user?.nama || "Administrator SMKN 21"}
               </h1>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1 flex items-center gap-2 flex-wrap">
-                <span>{todayIndoStr}</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-white">
-                  <Clock className="w-3.5 h-3.5 text-purple-300 shrink-0" />
-                  {currentTimeStr}
-                </span>
-                {liburStatusToday && (
-                  <button
-                    type="button"
-                    onClick={() => setIsLiburModalOpen(true)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
-                      liburStatusToday.is_holiday
-                        ? "bg-rose-500/30 text-rose-200 border-rose-400/40 hover:bg-rose-500/40"
-                        : liburStatusToday.is_special_school_day
-                          ? "bg-amber-500/30 text-amber-200 border-amber-400/40 hover:bg-amber-500/40"
-                          : liburStatusToday.is_weekend
-                            ? "bg-slate-500/30 text-slate-200 border-slate-400/40 hover:bg-slate-500/40"
-                            : "bg-emerald-500/30 text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/40"
-                    }`}
-                    title="Klik untuk membuka Pengaturan Kalender & Hari Libur Sekolah"
-                  >
-                    {liburStatusToday.is_holiday ? (
-                      <>
-                        <span>
-                          Libur{" "}
-                          {liburStatusToday.holiday_event?.nama ||
-                            "Sekolah Libur"}
-                        </span>
-                      </>
-                    ) : liburStatusToday.is_special_school_day ? (
-                      <>
-                        <Flag className="w-3 h-3 text-amber-300" />
-                        <span>
-                          Masuk Khusus{" "}
-                          {liburStatusToday.holiday_event?.nama || "Kegiatan"}
-                        </span>
-                      </>
-                    ) : liburStatusToday.is_weekend ? (
-                      <>
-                        <Calendar className="w-3 h-3 text-slate-300" />
-                        <span>Akhir Pekan</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Aktif Pembelajaran</span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </p>
             </div>
           </div>
 
-          {/* Tombol Profil (Desktop) & Notifikasi Admin */}
-          <div className="flex items-center self-end sm:self-center shrink-0">
+          {/* Varian "header" NotificationDropdown dibuat untuk latar gelap */}
+          <div className="rounded-lg bg-slate-900 shrink-0">
             <NotificationDropdown
               notifications={pengajuanList}
               variant="header"
@@ -291,491 +373,244 @@ export default function PortalAdmin() {
             />
           </div>
         </div>
-      </div>
 
-      {/* Kartu Metrik & Statistik Operasional Sekolah */}
-      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              Statistik Operasional Sekolah
-            </h2>
-            <p className="text-xs text-slate-500">
-              Ringkasan data siswa, biometrik wajah, kehadiran, dan perizinan
-              sekolah
-            </p>
-          </div>
-        </div>
+        <p className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm text-slate-500">
+          <span>{todayIndoStr}</span>
+          <span className="tabular-nums text-slate-900 font-medium">
+            {currentTimeStr}
+          </span>
+          {liburBadge && (
+            <button
+              type="button"
+              onClick={() => setIsLiburModalOpen(true)}
+              className="inline-flex items-center gap-1.5 text-slate-700 hover:text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-900 transition-colors cursor-pointer"
+              title="Buka pengaturan kalender & hari libur"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${liburBadge.dot}`}
+                aria-hidden
+              />
+              {liburBadge.label}
+            </button>
+          )}
+        </p>
+      </header>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {/* Total Siswa Aktif */}
-          <Link
-            to="/registrasi"
-            className="p-4 sm:p-5 rounded-2xl bg-purple-50/70 hover:bg-purple-100/70 border border-purple-200/60 transition-colors group cursor-pointer"
-          >
-            <div className="flex items-center justify-between mb-1">
-              <p className="text-xs font-bold text-purple-800 uppercase tracking-wider">
-                Siswa Aktif
-              </p>
-              <ChevronRight className="w-3.5 h-3.5 text-purple-400 group-hover:translate-x-0.5 transition-transform" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <p className="text-2xl sm:text-3xl font-black text-purple-700">
-                {loading ? "-" : summaryData.siswa_aktif}
-              </p>
-              <span className="text-xs font-semibold text-purple-600">
-                Siswa
-              </span>
-            </div>
-          </Link>
-
-          {/* Absensi Wajah */}
-          <Link
-            to="/registrasi"
-            className="p-4 sm:p-5 rounded-2xl bg-emerald-50/70 hover:bg-emerald-100/70 border border-emerald-200/60 transition-colors group cursor-pointer"
-          >
-            <div className="flex items-center justify-between mb-1">
-              <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
-                Biometrik Wajah
-              </p>
-              <ChevronRight className="w-3.5 h-3.5 text-emerald-400 group-hover:translate-x-0.5 transition-transform" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <p className="text-2xl sm:text-3xl font-black text-emerald-700">
-                {loading ? "-" : `${summaryData.persentase_biometrik}%`}
-              </p>
-              <span className="text-xs font-semibold text-emerald-600">
-                {summaryData.siswa_biometrik} siswa
-              </span>
-            </div>
-          </Link>
-
-          {/* Kehadiran Hari Ini */}
-          <Link
-            to="/dashboard?tab=rekap_siswa"
-            className="p-4 sm:p-5 rounded-2xl bg-blue-50/70 hover:bg-blue-100/70 border border-blue-200/60 transition-colors group cursor-pointer"
-          >
-            <div className="flex items-center justify-between mb-1">
-              <p className="text-xs font-bold text-blue-800 uppercase tracking-wider">
-                Kehadiran Hari Ini
-              </p>
-              <ChevronRight className="w-3.5 h-3.5 text-blue-400 group-hover:translate-x-0.5 transition-transform" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <p className="text-2xl sm:text-3xl font-black text-blue-700">
-                {loading ? "-" : `${summaryData.persentase_kehadiran}%`}
-              </p>
-            </div>
-          </Link>
-
-          {/* Pengajuan Izin Menunggu */}
-          <Link
-            to="/dashboard?tab=verifikasi_izin"
-            className="p-4 sm:p-5 rounded-2xl bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200/60 transition-colors group cursor-pointer"
-          >
-            <div className="flex items-center justify-between mb-1">
-              <p className="text-xs font-bold text-amber-800 uppercase tracking-wider">
-                Izin Menunggu
-              </p>
-              <ChevronRight className="w-3.5 h-3.5 text-amber-400 group-hover:translate-x-0.5 transition-transform" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <p className="text-2xl sm:text-3xl font-black text-amber-700">
-                {loading ? "-" : summaryData.izin_menunggu}
-              </p>
-            </div>
-          </Link>
-        </div>
-      </div>
-
-      {/* Menu Layanan & Manajemen Administrasi */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-            <span>Pusat Manajemen & Layanan Administrasi</span>
+      {/* Statistik */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">
+            Statistik hari ini
           </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Siswa, biometrik wajah, kehadiran, dan perizinan
+          </p>
         </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
-          {/* Card 1: Data & Biometrik Siswa */}
-          <Link
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+          <StatLink
             to="/registrasi"
-            className="group bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-              <div className="p-2 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs shrink-0">
-                <UserPlus className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-xs sm:text-base truncate">
-                  Data Siswa
-                </h3>
-                <p className="text-[10px] sm:text-[11px] text-purple-100 truncate">
-                  Registrasi & wajah
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-x-1 transition-transform shrink-0 hidden sm:block" />
-          </Link>
-
-          {/* Card 2: Dashboard Rekap */}
-          <Link
-            to="/dashboard"
-            className="group bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-              <div className="p-2 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs shrink-0">
-                <BarChart3 className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-xs sm:text-base truncate">
-                  Rekap Presensi
-                </h3>
-                <p className="text-[10px] sm:text-[11px] text-blue-100 truncate">
-                  Laporan & verifikasi
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-x-1 transition-transform shrink-0 hidden sm:block" />
-          </Link>
-
-          {/* Card 3: Meja Guru Piket */}
-          <Link
-            to="/piket"
-            className="group bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-              <div className="p-2 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs shrink-0">
-                <ClipboardCheck className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-xs sm:text-base truncate">
-                  Meja Guru Piket
-                </h3>
-                <p className="text-[10px] sm:text-[11px] text-emerald-100 truncate">
-                  Izin masuk & keluar
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-x-1 transition-transform shrink-0 hidden sm:block" />
-          </Link>
-
-          {/* Card 4: Catat Pelanggaran Siswa */}
-          <Link
-            to="/pelanggaran"
-            className="group bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 text-white p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-              <div className="p-2 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs shrink-0">
-                <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-xs sm:text-base truncate">
-                  Buku Pelanggaran
-                </h3>
-                <p className="text-[10px] sm:text-[11px] text-rose-100 truncate">
-                  Tata tertib & sanksi
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-x-1 transition-transform shrink-0 hidden sm:block" />
-          </Link>
-
-          {/* Card 5: Kiosk Scan Wajah Mandiri */}
-          <Link
-            to="/harian"
-            className="group bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-              <div className="p-2 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs shrink-0">
-                <Camera className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-xs sm:text-base truncate">
-                  Presensi Harian
-                </h3>
-                <p className="text-[10px] sm:text-[11px] text-indigo-100 truncate">
-                  Kiosk scan wajah
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-x-1 transition-transform shrink-0 hidden sm:block" />
-          </Link>
-
-          {/* Card 6: Absensi Perpustakaan */}
-          <Link
-            to="/perpus"
-            className="group bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-              <div className="p-2 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs shrink-0">
-                <BookOpen className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-xs sm:text-base truncate">
-                  Perpustakaan
-                </h3>
-                <p className="text-[10px] sm:text-[11px] text-amber-100 truncate">
-                  Kunjungan & peminjaman
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 group-hover:translate-x-1 transition-transform shrink-0 hidden sm:block" />
-          </Link>
+            label="Siswa aktif"
+            value={val(summaryData.siswa_aktif)}
+            hint="siswa"
+          />
+          <StatLink
+            to="/registrasi"
+            label="Biometrik wajah"
+            value={val(`${summaryData.persentase_biometrik}%`)}
+            hint={`${summaryData.siswa_biometrik} siswa terdaftar`}
+          />
+          <StatLink
+            to="/dashboard?tab=rekap_siswa"
+            label="Kehadiran"
+            value={val(`${summaryData.persentase_kehadiran}%`)}
+          />
+          <StatLink
+            to="/dashboard?tab=verifikasi_izin"
+            label="Izin menunggu"
+            value={val(summaryData.izin_menunggu)}
+            hint="perlu verifikasi"
+          />
         </div>
+      </section>
 
-        {/* Panel Kontrol Khusus Sekolah: Kalender Libur, PJJ, Akademik, Backup */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {/* Card: Pengaturan Kalender & Hari Libur Sekolah */}
-          <button
-            type="button"
+      {/* Layanan harian */}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-slate-900">Layanan harian</h2>
+        <div className="grid sm:grid-cols-2 sm:gap-x-10 border-t border-slate-200">
+          <MenuRow
+            icon={UserPlus}
+            title="Data siswa"
+            desc="Registrasi & biometrik wajah"
+            to="/registrasi"
+          />
+          <MenuRow
+            icon={BarChart3}
+            title="Rekap presensi"
+            desc="Laporan & verifikasi"
+            to="/dashboard"
+          />
+          <MenuRow
+            icon={ClipboardCheck}
+            title="Meja guru piket"
+            desc="Izin masuk & keluar"
+            to="/piket"
+          />
+          <MenuRow
+            icon={ShieldAlert}
+            title="Buku pelanggaran"
+            desc="Tata tertib & sanksi"
+            to="/pelanggaran"
+          />
+          <MenuRow
+            icon={Camera}
+            title="Presensi harian"
+            desc="Kiosk scan wajah"
+            to="/harian"
+          />
+          <MenuRow
+            icon={BookOpen}
+            title="Perpustakaan"
+            desc="Kunjungan & peminjaman"
+            to="/perpus"
+          />
+        </div>
+      </section>
+
+      {/* Pengaturan sekolah */}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-slate-900">
+          Pengaturan sekolah
+        </h2>
+        <div className="grid sm:grid-cols-2 sm:gap-x-10 border-t border-slate-200">
+          <MenuRow
+            icon={CalendarDays}
+            title="Kalender & libur sekolah"
+            desc={
+              liburStatusToday?.is_holiday
+                ? liburStatusToday.holiday_event?.nama || "Libur sekolah"
+                : "Kalender SKB & hari libur sekolah"
+            }
+            dot={liburStatusToday?.is_holiday ? "bg-rose-500" : undefined}
+            action="Kelola"
             onClick={() => {
               setLiburModalTab("daftar");
               setIsLiburModalOpen(true);
             }}
-            className="group bg-gradient-to-r from-rose-600 via-rose-700 to-pink-700 hover:from-rose-700 hover:to-pink-800 text-white p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="p-2.5 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs relative shrink-0">
-                <CalendarDays className="w-5 h-5 sm:w-6 sm:h-6" />
-                {liburStatusToday?.is_holiday && (
-                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-300 rounded-full border border-rose-700 animate-ping"></span>
-                )}
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-sm sm:text-base truncate">
-                  Kalender & Libur Sekolah
-                </h3>
-                <p className="text-[11px] text-rose-100 mt-0.5 truncate">
-                  {liburStatusToday?.is_holiday
-                    ? `${liburStatusToday.holiday_event?.nama || "Libur Sekolah"}`
-                    : "Kalender SKB & hari libur sekolah"}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-rose-200 group-hover:text-white transition-colors shrink-0 ml-2">
-              <span className="hidden sm:inline">Kelola</span>
-              <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </button>
-
-          {/* Card: Pengaturan Mode Daring (PJJ) */}
-          <button
-            type="button"
+          />
+          <MenuRow
+            icon={Laptop}
+            title="Mode daring (PJJ)"
+            desc={
+              pjjActiveInfo?.is_active_today
+                ? "Mode daring sedang aktif"
+                : "Atur jadwal & kelas pembelajaran jarak jauh"
+            }
+            dot={pjjActiveInfo?.is_active_today ? "bg-emerald-500" : undefined}
+            action="Kelola"
             onClick={() => setIsPjjModalOpen(true)}
-            className="group bg-gradient-to-r from-violet-600 to-purple-700 hover:from-violet-700 hover:to-purple-800 text-white p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="p-2.5 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs relative shrink-0">
-                <Laptop className="w-5 h-5 sm:w-6 sm:h-6" />
-                {pjjActiveInfo?.is_active_today && (
-                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-400 rounded-full border border-violet-700 animate-ping"></span>
-                )}
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-sm sm:text-base truncate">
-                  Mode Daring (PJJ)
-                </h3>
-                <p className="text-[11px] text-violet-100 mt-0.5 truncate">
-                  {pjjActiveInfo?.is_active_today
-                    ? "Mode Daring Sedang Aktif"
-                    : "Atur jadwal & kelas pembelajaran jarak jauh"}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-purple-200 group-hover:text-white transition-colors shrink-0 ml-2">
-              <span className="hidden sm:inline">Kelola</span>
-              <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </button>
-
-          {/* Card: Pengaturan Tahun Ajaran & Semester */}
-          <button
-            type="button"
+          />
+          <MenuRow
+            icon={GraduationCap}
+            title="Tahun ajaran & semester"
+            desc="Semester & toleransi jam masuk"
+            action="Kelola"
             onClick={() => setIsTahunAjaranModalOpen(true)}
-            className="group bg-gradient-to-r from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="p-2.5 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs relative shrink-0">
-                <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-sm sm:text-base truncate">
-                  Tahun Ajaran & Semester
-                </h3>
-                <p className="text-[11px] text-blue-100 mt-0.5 truncate">
-                  Semester & toleransi jam masuk
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-blue-200 group-hover:text-white transition-colors shrink-0 ml-2">
-              <span className="hidden sm:inline">Kelola</span>
-              <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </button>
-
-          {/* Card: Disaster Recovery & Backup Database */}
-          <button
-            type="button"
+          />
+          <MenuRow
+            icon={Database}
+            title="Cadangan basis data"
+            desc="Backup otomatis & unduh berkas"
+            action="Kelola"
             onClick={() => setIsBackupModalOpen(true)}
-            className="group bg-gradient-to-r from-purple-700 to-fuchsia-800 hover:from-purple-800 hover:to-fuchsia-900 text-white p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="p-2.5 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs relative shrink-0">
-                <Database className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-sm sm:text-base truncate">
-                  Cadangan Basis Data
-                </h3>
-                <p className="text-[11px] text-purple-100 mt-0.5 truncate">
-                  Backup otomatis & unduh berkas
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-purple-200 group-hover:text-white transition-colors shrink-0 ml-2">
-              <span className="hidden sm:inline">Kelola</span>
-              <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </button>
-
-          {/* Card: Optimasi & Housekeeping Storage */}
-          <button
-            type="button"
+          />
+          <MenuRow
+            icon={HardDrive}
+            title="Housekeeping storage"
+            desc="Pangkas audit log & VACUUM DB"
+            action="Kelola"
             onClick={() => setIsHousekeepingOpen(true)}
-            className="group bg-gradient-to-r from-emerald-700 via-teal-700 to-cyan-800 hover:from-emerald-800 hover:to-cyan-900 text-white p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="p-2.5 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs shrink-0">
-                <HardDrive className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-sm sm:text-base truncate">
-                  Housekeeping Storage
-                </h3>
-                <p className="text-[11px] text-emerald-100 mt-0.5 truncate">
-                  Pangkas audit log & VACUUM DB
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-200 group-hover:text-white transition-colors shrink-0 ml-2">
-              <span className="hidden sm:inline">Kelola</span>
-              <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </button>
-
-          {/* Card: Laporan Bulanan Format Sudin */}
-          <button
-            type="button"
+          />
+          <MenuRow
+            icon={Building2}
+            title="Laporan bulanan Sudin"
+            desc="Ekspor PDF & Excel resmi Sudin"
+            action="Cetak"
             onClick={() => setIsSudinModalOpen(true)}
-            className="group bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-800 hover:from-blue-800 hover:to-sky-900 text-white p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-center justify-between text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="p-2.5 sm:p-3 bg-white/15 rounded-xl backdrop-blur-xs shrink-0">
-                <Building2 className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="font-bold text-sm sm:text-base truncate">
-                  Laporan Bulanan Sudin
-                </h3>
-                <p className="text-[11px] text-blue-100 mt-0.5 truncate">
-                  Ekspor PDF & Excel resmi Sudin
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-blue-200 group-hover:text-white transition-colors shrink-0 ml-2">
-              <span className="hidden sm:inline">Cetak</span>
-              <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </button>
+          />
         </div>
-      </div>
+      </section>
 
-      {/* Ringkasan Presensi Hari Ini */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4 shadow-xs">
-        <div className="flex items-center justify-between">
+      {/* Aktivitas presensi */}
+      <section className="space-y-3">
+        <div className="flex items-end justify-between gap-3">
           <div>
-            <h3 className="text-sm sm:text-base font-bold text-slate-900">
-              Aktivitas Presensi Terkini Hari Ini
-            </h3>
-            <p className="text-xs text-slate-500">
-              Pembaruan scan wajah dan kehadiran siswa
+            <h2 className="text-sm font-semibold text-slate-900">
+              Presensi terkini
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Scan wajah dan kehadiran siswa hari ini
             </p>
           </div>
           <Link
             to="/dashboard"
-            className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-900 shrink-0"
           >
-            <span>Lihat Semua Rekap</span>
+            Lihat semua rekap
             <ChevronRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
         {summaryData.recent_presensi.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-2xl border border-slate-100">
-            <Clock className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-            <p className="text-xs font-semibold text-slate-600">
-              Belum Ada Data Presensi Hari Ini
+          <div className="py-10 text-center border-t border-b border-slate-200">
+            <p className="text-sm font-medium text-slate-900">
+              Belum ada presensi hari ini
             </p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Presensi siswa yang melakukan scan wajah mandiri akan otomatis
-              tampil di sini
+            <p className="text-xs text-slate-500 mt-1">
+              Siswa yang scan wajah akan tampil di sini.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <ul className="divide-y divide-slate-200 border-t border-b border-slate-200">
             {summaryData.recent_presensi.map((item) => (
-              <div
+              <li
                 key={item.id}
-                className="py-3 flex items-center justify-between gap-3 text-xs"
+                className="py-3 flex items-center justify-between gap-3"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold text-xs flex-shrink-0">
-                    {item.nama ? item.nama.charAt(0).toUpperCase() : "S"}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-slate-900 truncate">
-                      {item.nama}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {item.kelas} •{" "}
-                      {item.waktu ? item.waktu.split(" ")[1] : "-"} WIB
-                    </p>
-                  </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-900 truncate">
+                    {item.nama}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {item.kelas} · {item.waktu ? item.waktu.split(" ")[1] : "-"}{" "}
+                    WIB
+                  </p>
                 </div>
-
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                    item.status === "Tepat Waktu"
-                      ? "bg-emerald-100 text-emerald-800"
-                      : item.status === "Terlambat"
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-blue-100 text-blue-800"
-                  }`}
-                >
+                <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 shrink-0">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${statusDot(item.status)}`}
+                    aria-hidden
+                  />
                   {item.status}
                 </span>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-      </div>
+      </section>
 
-      {/* Profile & Settings Modal */}
+      {/* Modal */}
       <ProfileModal
         isOpen={isProfileModalOpen}
         onClose={() => setIsProfileModalOpen(false)}
         initialTab={profileModalTab}
       />
 
-      {/* Modal Pengaturan PJJ */}
       <ModalPengaturanPJJ
         isOpen={isPjjModalOpen}
         onClose={() => setIsPjjModalOpen(false)}
         onUpdated={fetchSummary}
       />
 
-      {/* Modal Kalender & Hari Libur Sekolah */}
       <ModalKalenderLibur
         isOpen={isLiburModalOpen}
         onClose={() => setIsLiburModalOpen(false)}
@@ -783,20 +618,17 @@ export default function PortalAdmin() {
         initialTab={liburModalTab}
       />
 
-      {/* Modal Pengaturan Tahun Ajaran & Semester */}
       <ModalTahunAjaran
         isOpen={isTahunAjaranModalOpen}
         onClose={() => setIsTahunAjaranModalOpen(false)}
         onUpdated={fetchSummary}
       />
 
-      {/* Modal Disaster Recovery & Backup Database */}
       <ModalDisasterRecovery
         isOpen={isBackupModalOpen}
         onClose={() => setIsBackupModalOpen(false)}
       />
 
-      {/* Modal Housekeeping & Storage Optimization */}
       <ModalHousekeepingStorage
         isOpen={isHousekeepingOpen}
         onClose={() => setIsHousekeepingOpen(false)}
@@ -808,7 +640,6 @@ export default function PortalAdmin() {
         }
       />
 
-      {/* Modal Format Laporan Bulanan Sudin */}
       <ModalExportLaporanSudin
         isOpen={isSudinModalOpen}
         onClose={() => setIsSudinModalOpen(false)}

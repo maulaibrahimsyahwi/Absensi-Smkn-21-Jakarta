@@ -47,7 +47,7 @@ def get_rekap_harian():
 @rekap_bp.route('/api/rekap/perpus', methods=['GET'])
 @rekap_bp.route('/api/absensi_perpus', methods=['GET'])
 @token_required
-@role_required(['piket', 'admin'])
+@role_required(['piket', 'admin', 'perpus'])
 def get_rekap_perpus():
     bulan = request.args.get('bulan')
     tahun = request.args.get('tahun')
@@ -657,8 +657,8 @@ def get_laporan_sudin():
         "dinas": "DINAS PENDIDIKAN",
         "sudin": "SUKU DINAS PENDIDIKAN WILAYAH II KOTA ADMINISTRASI JAKARTA PUSAT",
         "sekolah": "SMK NEGERI 21 JAKARTA",
-        "npsn": "20101569",
-        "alamat": "Jl. Siaga I No. 2, Kemayoran, Jakarta Pusat",
+        "npsn": "20100162",
+        "alamat": "Jl. Siaga I Gg. Swadaya III, Kebon Kosong, Kemayoran, Jakarta Pusat 10630",
         "nama_bulan": nama_bulan,
         "tahun": tahun,
         "hari_efektif": hari_efektif

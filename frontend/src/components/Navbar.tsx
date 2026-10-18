@@ -11,7 +11,7 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 
 export default function Navbar(): React.JSX.Element {
   const location = useLocation();
-  const { user, role, isAuthenticated, isAdmin, isPiket, isSiswa } = useAuth();
+  const { user, role, isAuthenticated, isAdmin, isPiket, isSiswa, isPerpus } = useAuth();
 
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileTab, setProfileTab] = useState<"profil" | "keamanan">("profil");
@@ -30,7 +30,9 @@ export default function Navbar(): React.JSX.Element {
     ? "Administrator"
     : isPiket
       ? "Guru Piket"
-      : `${user?.kelas ?? "Siswa"}`;
+      : isPerpus
+        ? "Petugas Perpustakaan"
+        : `${user?.kelas ?? "Siswa"}`;
 
   // Navigasi Terpadu Berdasarkan Role & Status Pengguna
   const navEntries = isAuthenticated ? getNavEntries({ user, role }) : [];
@@ -50,9 +52,11 @@ export default function Navbar(): React.JSX.Element {
               ? "/portal-siswa"
               : isPiket
                 ? "/portal-piket"
-                : isAdmin
-                  ? "/portal-admin"
-                  : "/"
+                : isPerpus
+                  ? "/perpus"
+                  : isAdmin
+                    ? "/portal-admin"
+                    : "/"
           }
           className="flex items-center gap-2 sm:gap-3 group min-w-0 flex-shrink-0"
         >

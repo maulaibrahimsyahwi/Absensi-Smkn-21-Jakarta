@@ -4,22 +4,7 @@ import api from "../services/api";
 import { rekapService, izinService } from "../services";
 import type { AksiVerifikasi } from "../services/izinService";
 import ConfirmSheet from "../components/ui/ConfirmSheet";
-import {
-  Users,
-  CheckCircle2,
-  Clock,
-  BookOpen,
-  Search,
-  Filter,
-  FileText,
-  ClipboardCheck,
-  Info,
-  AlertCircle,
-  X,
-  ShieldAlert,
-  BarChart3,
-  UsersRound,
-} from "lucide-react";
+import { Search, Filter, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import CustomDropdown from "../components/CustomDropdown";
 import SignaturePadModal from "../components/SignaturePadModal";
@@ -154,7 +139,9 @@ export default function Dashboard(): React.JSX.Element {
     return "kehadiran";
   }, [activeTab]);
 
-  const handleSelectCategory = (cat: "kehadiran" | "perizinan" | "manajemen") => {
+  const handleSelectCategory = (
+    cat: "kehadiran" | "perizinan" | "manajemen",
+  ) => {
     setSearchTerm("");
     if (cat === "kehadiran") {
       setActiveTab(isPiket ? "riwayat_harian" : "rekap_siswa");
@@ -180,7 +167,9 @@ export default function Dashboard(): React.JSX.Element {
   const [kelasFilter, setKelasFilter] = useState("ALL");
   const [statusIzinFilter, setStatusIzinFilter] = useState("ALL"); // "ALL", "Menunggu", "Disetujui", "Ditolak"
   const [verifyingId, setVerifyingId] = useState<number | null>(null);
-  const [selectedSuratModal, setSelectedSuratModal] = useState<any | null>(null);
+  const [selectedSuratModal, setSelectedSuratModal] = useState<any | null>(
+    null,
+  );
   const [selectedSlipModal, setSelectedSlipModal] = useState<any | null>(null);
   const [rejectModalItem, setRejectModalItem] = useState<any | null>(null);
   const [rejectNote, setRejectNote] = useState("");
@@ -218,7 +207,10 @@ export default function Dashboard(): React.JSX.Element {
   // Request ID race guard & state konfirmasi hapus izin piket
   const reqIdRef = useRef(0);
   const abortCtrlRef = useRef<AbortController | null>(null);
-  const [deletingIzin, setDeletingIzin] = useState<{ id: number; nama: string } | null>(null);
+  const [deletingIzin, setDeletingIzin] = useState<{
+    id: number;
+    nama: string;
+  } | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Reset pagination saat ganti filter/tab
@@ -250,25 +242,37 @@ export default function Dashboard(): React.JSX.Element {
         resPelanggaran,
         resStaf,
       ] = await Promise.allSettled([
-        rekapService.getSiswaPeriode({
-          mode: periodeMode,
-          bulan: selectedBulan,
-          tahun: selectedTahun,
-        }, signal),
-        rekapService.getHarian({
-          mode: periodeMode,
-          bulan: selectedBulan,
-          tahun: selectedTahun,
-        }, signal),
-        rekapService.getPerpus({
-          mode: periodeMode,
-          bulan: selectedBulan,
-          tahun: selectedTahun,
-        }, signal),
+        rekapService.getSiswaPeriode(
+          {
+            mode: periodeMode,
+            bulan: selectedBulan,
+            tahun: selectedTahun,
+          },
+          signal,
+        ),
+        rekapService.getHarian(
+          {
+            mode: periodeMode,
+            bulan: selectedBulan,
+            tahun: selectedTahun,
+          },
+          signal,
+        ),
+        rekapService.getPerpus(
+          {
+            mode: periodeMode,
+            bulan: selectedBulan,
+            tahun: selectedTahun,
+          },
+          signal,
+        ),
         izinService.getPengajuanList(signal),
-        izinService.getIzinPiketList({
-          tanggal: "ALL",
-        }, signal),
+        izinService.getIzinPiketList(
+          {
+            tanggal: "ALL",
+          },
+          signal,
+        ),
         api.get("/pelanggaran", {
           params: {
             limit: 1000,
@@ -306,7 +310,10 @@ export default function Dashboard(): React.JSX.Element {
       if (resPiket.status === "fulfilled" && resPiket.value) {
         setIzinPiketList(resPiket.value);
       }
-      if (resPelanggaran.status === "fulfilled" && resPelanggaran.value?.data?.data) {
+      if (
+        resPelanggaran.status === "fulfilled" &&
+        resPelanggaran.value?.data?.data
+      ) {
         setPelanggaranList(resPelanggaran.value.data.data);
       }
       if (resStaf.status === "fulfilled" && resStaf.value?.data?.data) {
@@ -362,7 +369,11 @@ export default function Dashboard(): React.JSX.Element {
     }
   };
 
-  const handleVerifikasi = async (id: number, aksi: AksiVerifikasi, catatan = "") => {
+  const handleVerifikasi = async (
+    id: number,
+    aksi: AksiVerifikasi,
+    catatan = "",
+  ) => {
     setVerifyingId(id);
     const prevPengajuan = pengajuanList;
     // Optimistic update status pengajuan langsung di UI
@@ -695,9 +706,53 @@ export default function Dashboard(): React.JSX.Element {
 
   const stats = siswaPeriode.statistik || {};
 
+  const categories = [
+    { key: "kehadiran", label: "Presensi & kehadiran", short: "Presensi" },
+    { key: "perizinan", label: "Perizinan siswa", short: "Perizinan" },
+    { key: "manajemen", label: "Tata tertib & staf", short: "Tata tertib" },
+  ] as const;
+
+  const subTabCls = (active: boolean) =>
+    `inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors cursor-pointer ${
+      active
+        ? "bg-slate-100 font-medium text-slate-900"
+        : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+    }`;
+
+  const subTab = (
+    tab: string,
+    label: string,
+    count?: React.ReactNode,
+    shortLabel?: string,
+  ) => (
+    <button
+      key={tab}
+      type="button"
+      aria-current={activeTab === tab ? "page" : undefined}
+      onClick={() => {
+        setActiveTab(tab);
+        setSearchTerm("");
+      }}
+      className={subTabCls(activeTab === tab)}
+    >
+      <span className="hidden sm:inline">{label}</span>
+      <span className="sm:hidden">{shortLabel || label}</span>
+      {count !== undefined && (
+        <span className="text-xs tabular-nums text-slate-400">{count}</span>
+      )}
+    </button>
+  );
+
+  const toastDot =
+    notification?.type === "success"
+      ? "bg-emerald-400"
+      : notification?.type === "info"
+        ? "bg-blue-400"
+        : "bg-rose-400";
+
   return (
-    <div className="py-6 sm:py-6 px-3.5 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-3">
-      {/* 1. Header & Period Filter */}
+    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-4 sm:space-y-5 px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
+      {/* 1. Judul & filter periode */}
       <DashboardPeriodFilter
         periodeMode={periodeMode}
         setPeriodeMode={setPeriodeMode}
@@ -717,249 +772,121 @@ export default function Dashboard(): React.JSX.Element {
         backTarget={backTarget}
       />
 
-      {/* 2. KPI Metric Summary Cards */}
+      {/* 2. Ringkasan KPI */}
       <DashboardKpiCards stats={stats} isPiket={isPiket} />
 
-      {/* 3 Kategori Utama Pengelompokan Dashboard */}
-      <div className="bg-slate-100/90 p-1 sm:p-1.5 rounded-2xl grid grid-cols-3 gap-1 border border-slate-200 shadow-2xs">
-        {/* Kategori 1: Presensi & Kehadiran */}
-        <button
-          type="button"
-          onClick={() => handleSelectCategory("kehadiran")}
-          className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2 sm:py-2.5 px-2 sm:px-4 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer border ${
-            activeCategory === "kehadiran"
-              ? "bg-white text-blue-700 shadow-xs border-slate-200/80"
-              : "text-slate-600 hover:text-slate-900 hover:bg-white/60 border-transparent"
-          }`}
+      {/* 3. Kategori utama */}
+      <div className="relative w-full min-w-0 max-w-full">
+        <nav
+          aria-label="Kategori dashboard"
+          className="flex w-full min-w-0 max-w-full gap-4 sm:gap-6 overflow-x-auto border-b border-slate-200 no-scrollbar scroll-touch touch-pan-x"
         >
-          <BarChart3 className="w-4 h-4 text-blue-600 shrink-0" />
-          <span className="hidden sm:inline">Presensi & Kehadiran</span>
-          <span className="sm:hidden">Presensi</span>
-        </button>
-
-        {/* Kategori 2: Perizinan Siswa */}
-        <button
-          type="button"
-          onClick={() => handleSelectCategory("perizinan")}
-          className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2 sm:py-2.5 px-2 sm:px-4 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer border ${
-            activeCategory === "perizinan"
-              ? "bg-white text-indigo-700 shadow-xs border-slate-200/80"
-              : "text-slate-600 hover:text-slate-900 hover:bg-white/60 border-transparent"
-          }`}
-        >
-          <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
-          <span className="hidden sm:inline">Perizinan Siswa</span>
-          <span className="sm:hidden">Perizinan</span>
-          {pendingCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500 text-white shadow-xs">
-              {pendingCount}
-            </span>
-          )}
-        </button>
-
-        {/* Kategori 3: Tata Tertib & Staf */}
-        <button
-          type="button"
-          onClick={() => handleSelectCategory("manajemen")}
-          className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2 sm:py-2.5 px-2 sm:px-4 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer border ${
-            activeCategory === "manajemen"
-              ? "bg-white text-purple-700 shadow-xs border-slate-200/80"
-              : "text-slate-600 hover:text-slate-900 hover:bg-white/60 border-transparent"
-          }`}
-        >
-          <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
-          <span className="hidden sm:inline">Tata Tertib & Staf</span>
-          <span className="sm:hidden">Tata Tertib</span>
-        </button>
+          {categories.map((c) => {
+            const active = activeCategory === c.key;
+            return (
+              <button
+                key={c.key}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => handleSelectCategory(c.key)}
+                className={`-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 pb-3 text-sm transition-colors cursor-pointer ${
+                  active
+                    ? "border-slate-900 font-medium text-slate-900"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <span className="hidden sm:inline">{c.label}</span>
+                <span className="sm:hidden">{c.short}</span>
+                {c.key === "perizinan" && pendingCount > 0 && (
+                  <span className="inline-flex items-center gap-1 text-xs tabular-nums text-rose-600">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
-      {/* 4. Main Content Card */}
-      <div id="dashboard-table-top" className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        {/* Sub-Tab Navigation Bar */}
-        <div className="border-b border-slate-200 px-3 sm:px-6 py-2.5 bg-slate-50/70 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-2 shrink-0">
-            {/* --- SUB-TAB UNTUK KATEGORI: PRESENSI & KEHADIRAN --- */}
-            {activeCategory === "kehadiran" && (
-              <>
-                {!isPiket && (
-                  <button
-                    onClick={() => {
-                      setActiveTab("rekap_siswa");
-                      setSearchTerm("");
-                    }}
-                    className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${
-                      activeTab === "rekap_siswa"
-                        ? "bg-blue-600 text-white shadow-xs border-blue-600"
-                        : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200/80"
-                    }`}
-                  >
-                    <Users className="w-4 h-4" />
-                    <span>Rekap Kehadiran Siswa</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
-                        activeTab === "rekap_siswa"
-                          ? "bg-white/20 text-white"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {filteredSiswa.length}
-                    </span>
-                  </button>
+      {/* 4. Konten utama */}
+      <div
+        id="dashboard-table-top"
+        className="w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-slate-200 bg-white"
+      >
+        {/* Sub-tab */}
+        <div className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-x-auto border-b border-slate-200 px-3 py-2 no-scrollbar scroll-touch touch-pan-x sm:px-4">
+          {activeCategory === "kehadiran" && (
+            <>
+              {!isPiket &&
+                subTab(
+                  "rekap_siswa",
+                  "Rekap kehadiran siswa",
+                  filteredSiswa.length,
+                  "Rekap siswa",
                 )}
+              {subTab(
+                "riwayat_harian",
+                "Log presensi harian",
+                riwayatHarian.length,
+                "Log harian",
+              )}
+              {!isPiket &&
+                subTab(
+                  "riwayat_perpus",
+                  "Log kunjungan perpustakaan",
+                  riwayatPerpus.length,
+                  "Perpustakaan",
+                )}
+            </>
+          )}
 
-                <button
-                  onClick={() => {
-                    setActiveTab("riwayat_harian");
-                    setSearchTerm("");
-                  }}
-                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${
-                    activeTab === "riwayat_harian"
-                      ? "bg-blue-600 text-white shadow-xs border-blue-600"
-                      : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200/80"
-                    }`}
-                >
-                  <Clock className="w-4 h-4" />
-                  <span>Log Presensi Harian</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
-                      activeTab === "riwayat_harian"
-                        ? "bg-white/20 text-white"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {riwayatHarian.length}
+          {activeCategory === "perizinan" && (
+            <>
+              {subTab(
+                "verifikasi_izin",
+                "Verifikasi izin & sakit",
+                pendingCount > 0 ? (
+                  <span className="inline-flex items-center gap-1 text-rose-600">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                    {pendingCount} baru
                   </span>
-                </button>
+                ) : (
+                  pengajuanList.length
+                ),
+                "Verifikasi izin",
+              )}
+              {subTab(
+                "izin_piket",
+                "Izin meja piket",
+                filteredIzinPiket.length,
+                "Izin piket",
+              )}
+            </>
+          )}
 
-                {!isPiket && (
-                  <button
-                    onClick={() => {
-                      setActiveTab("riwayat_perpus");
-                      setSearchTerm("");
-                    }}
-                    className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${
-                      activeTab === "riwayat_perpus"
-                        ? "bg-emerald-600 text-white shadow-xs border-emerald-600"
-                        : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200/80"
-                    }`}
-                  >
-                    <BookOpen className="w-4 h-4" />
-                    <span>Log Kunjungan Perpustakaan</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
-                        activeTab === "riwayat_perpus"
-                          ? "bg-white/20 text-white"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {riwayatPerpus.length}
-                    </span>
-                  </button>
+          {activeCategory === "manajemen" && (
+            <>
+              {subTab(
+                "pelanggaran_siswa",
+                "Buku catatan pelanggaran",
+                undefined,
+                "Pelanggaran",
+              )}
+              {isAdmin &&
+                subTab(
+                  "manajemen_piket",
+                  "Kelola guru piket",
+                  undefined,
+                  "Kelola piket",
                 )}
-              </>
-            )}
-
-            {/* --- SUB-TAB UNTUK KATEGORI: PERIZINAN SISWA --- */}
-            {activeCategory === "perizinan" && (
-              <>
-                <button
-                  onClick={() => {
-                    setActiveTab("verifikasi_izin");
-                    setSearchTerm("");
-                  }}
-                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${
-                    activeTab === "verifikasi_izin"
-                      ? "bg-rose-600 text-white shadow-xs border-rose-600"
-                      : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200/80"
-                  }`}
-                >
-                  <FileText className="w-4 h-4" />
-                  <span>Verifikasi Izin & Sakit</span>
-                  {pendingCount > 0 ? (
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-white text-rose-600 shadow-2xs animate-pulse">
-                      {pendingCount} Baru
-                    </span>
-                  ) : (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
-                        activeTab === "verifikasi_izin"
-                          ? "bg-white/20 text-white"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {pengajuanList.length}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  onClick={() => {
-                    setActiveTab("izin_piket");
-                    setSearchTerm("");
-                  }}
-                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${
-                    activeTab === "izin_piket"
-                      ? "bg-indigo-600 text-white shadow-xs border-indigo-600"
-                      : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200/80"
-                  }`}
-                >
-                  <ClipboardCheck className="w-4 h-4" />
-                  <span>Izin Meja Piket</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
-                      activeTab === "izin_piket"
-                        ? "bg-white/20 text-white"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {filteredIzinPiket.length}
-                  </span>
-                </button>
-              </>
-            )}
-
-            {/* --- SUB-TAB UNTUK KATEGORI: TATA TERTIB & STAF --- */}
-            {activeCategory === "manajemen" && (
-              <>
-                <button
-                  onClick={() => {
-                    setActiveTab("pelanggaran_siswa");
-                    setSearchTerm("");
-                  }}
-                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${
-                    activeTab === "pelanggaran_siswa"
-                      ? "bg-rose-600 text-white shadow-xs border-rose-600"
-                      : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200/80"
-                  }`}
-                >
-                  <ShieldAlert className="w-4 h-4" />
-                  <span>Buku Catatan Pelanggaran</span>
-                </button>
-
-                {isAdmin && (
-                  <button
-                    onClick={() => {
-                      setActiveTab("manajemen_piket");
-                      setSearchTerm("");
-                    }}
-                    className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${
-                      activeTab === "manajemen_piket"
-                        ? "bg-purple-600 text-white shadow-xs border-purple-600"
-                        : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200/80"
-                    }`}
-                  >
-                    <UsersRound className="w-4 h-4" />
-                    <span>Kelola Guru Piket</span>
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+            </>
+          )}
         </div>
 
-        {/* Tab 6: Buku Catatan Pelanggaran */}
+        {/* Tab: Buku Catatan Pelanggaran */}
         {activeTab === "pelanggaran_siswa" && (
-          <div className="p-3 sm:p-5 md:p-6 min-h-[500px]">
+          <div className="min-h-[500px] p-3 sm:p-4">
             <BukuPelanggaranTab
               selectedBulan={selectedBulan}
               selectedTahun={selectedTahun}
@@ -969,38 +896,38 @@ export default function Dashboard(): React.JSX.Element {
           </div>
         )}
 
-        {/* Tab 7: Manajemen Guru Piket (Khusus Admin) */}
+        {/* Tab: Manajemen Guru Piket (khusus admin) */}
         {isAdmin && activeTab === "manajemen_piket" && (
-          <div className="p-3 sm:p-5 md:p-6 min-h-[500px]">
+          <div className="min-h-[500px] p-3 sm:p-4">
             <ManajemenPiketTab />
           </div>
         )}
 
-        {/* Tab 1 - 5: Presensi & Perizinan */}
+        {/* Tab presensi & perizinan */}
         <div
           className={
             !["pelanggaran_siswa", "manajemen_piket"].includes(activeTab)
-              ? "min-h-[500px] flex flex-col"
+              ? "flex min-h-[500px] w-full min-w-0 max-w-full flex-col"
               : "hidden"
           }
         >
-          {/* Filter & Search Bar */}
-          <div className="p-3 sm:p-5 border-b border-slate-100 bg-white flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
-            <div className="relative flex-1 w-full">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          {/* Pencarian & filter */}
+          <div className="flex w-full min-w-0 max-w-full flex-col items-stretch justify-between gap-2.5 border-b border-slate-200 p-3 sm:flex-row sm:items-center sm:gap-3 sm:px-4">
+            <div className="relative w-full flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder="Cari nama, NIS, alasan, atau kelas..."
+                placeholder="Cari nama, NIS, alasan, atau kelas…"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                className="min-h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 text-sm placeholder:text-slate-400 focus:border-slate-900 focus:outline-hidden"
               />
             </div>
 
             <div
               className={`grid ${
                 activeTab === "verifikasi_izin" ? "grid-cols-2" : "grid-cols-1"
-              } sm:flex sm:items-center gap-2 w-full sm:w-auto`}
+              } w-full gap-2 sm:flex sm:w-auto sm:items-center`}
             >
               {activeTab === "verifikasi_izin" && (
                 <CustomDropdown
@@ -1012,7 +939,7 @@ export default function Dashboard(): React.JSX.Element {
                     { value: "Disetujui", label: "Disetujui" },
                     { value: "Ditolak", label: "Ditolak" },
                   ]}
-                  icon={<Filter className="w-3.5 h-3.5 text-slate-400" />}
+                  icon={<Filter className="h-3.5 w-3.5 text-slate-400" />}
                   className="w-full sm:w-auto sm:min-w-[130px]"
                   align="right"
                 />
@@ -1025,14 +952,14 @@ export default function Dashboard(): React.JSX.Element {
                   { value: "ALL", label: "Semua Kelas" },
                   ...uniqueKelas.map((k) => ({ value: k, label: k })),
                 ]}
-                icon={<Filter className="w-3.5 h-3.5 text-slate-400" />}
+                icon={<Filter className="h-3.5 w-3.5 text-slate-400" />}
                 className="w-full sm:w-auto sm:min-w-[120px]"
                 align="right"
               />
             </div>
           </div>
 
-          {/* Slider Batas Data & Navigasi Halaman Atas */}
+          {/* Batas data & navigasi halaman (atas) */}
           <DashboardPagination
             displayLimit={displayLimit}
             setDisplayLimit={setDisplayLimit}
@@ -1045,14 +972,13 @@ export default function Dashboard(): React.JSX.Element {
             endIndex={endIndex}
           />
 
-          <div className="flex-1 flex flex-col">
+          <div className="flex w-full min-w-0 max-w-full flex-1 flex-col">
             {loading ? (
               <div className="min-h-[400px] overflow-hidden">
                 <SkeletonTable rows={7} cols={6} />
               </div>
             ) : (
               <>
-                {/* Tab 1: Rekap Akumulasi Siswa */}
                 {activeTab === "rekap_siswa" && (
                   <RekapSiswaTab
                     filteredSiswa={filteredSiswa}
@@ -1062,7 +988,6 @@ export default function Dashboard(): React.JSX.Element {
                   />
                 )}
 
-                {/* Tab 2: Log Detail Presensi Harian */}
                 {activeTab === "riwayat_harian" && (
                   <PresensiHarianTab
                     filteredHarian={filteredHarian}
@@ -1075,7 +1000,6 @@ export default function Dashboard(): React.JSX.Element {
                   />
                 )}
 
-                {/* Tab 3: Log Detail Perpustakaan */}
                 {activeTab === "riwayat_perpus" && (
                   <PerpustakaanTab
                     filteredPerpus={filteredPerpus}
@@ -1088,7 +1012,6 @@ export default function Dashboard(): React.JSX.Element {
                   />
                 )}
 
-                {/* Tab 4: Verifikasi Pengajuan Izin & Sakit */}
                 {activeTab === "verifikasi_izin" && (
                   <VerifikasiIzinTab
                     filteredPengajuan={filteredPengajuan}
@@ -1103,7 +1026,6 @@ export default function Dashboard(): React.JSX.Element {
                   />
                 )}
 
-                {/* Tab 5: Izin Meja Piket */}
                 {activeTab === "izin_piket" && (
                   <IzinPiketTab
                     filteredIzinPiket={filteredIzinPiket}
@@ -1118,7 +1040,7 @@ export default function Dashboard(): React.JSX.Element {
             )}
           </div>
 
-          {/* Footer Navigasi Halaman Bawah */}
+          {/* Navigasi halaman (bawah) */}
           <DashboardPagination
             displayLimit={displayLimit}
             setDisplayLimit={setDisplayLimit}
@@ -1135,13 +1057,13 @@ export default function Dashboard(): React.JSX.Element {
         </div>
       </div>
 
-      {/* Modal Lightbox Foto Surat Bukti */}
+      {/* Lightbox foto surat bukti */}
       <SuratLightboxModal
         item={selectedSuratModal}
         onClose={() => setSelectedSuratModal(null)}
       />
 
-      {/* Modal Penolakan dengan Catatan Guru */}
+      {/* Penolakan dengan catatan guru */}
       <RejectIzinModal
         item={rejectModalItem}
         rejectNote={rejectNote}
@@ -1154,14 +1076,14 @@ export default function Dashboard(): React.JSX.Element {
         }}
       />
 
-      {/* Modal E-Slip Izin Meja Piket Resmi */}
+      {/* E-Slip izin meja piket */}
       <SlipIzinPiketModal
         isOpen={Boolean(selectedSlipModal)}
         slipData={selectedSlipModal}
         onClose={() => setSelectedSlipModal(null)}
       />
 
-      {/* Modal Konfirmasi Hapus Izin Piket */}
+      {/* Konfirmasi hapus izin piket */}
       <ConfirmSheet
         isOpen={!!deletingIzin}
         onClose={() => setDeletingIzin(null)}
@@ -1175,12 +1097,12 @@ export default function Dashboard(): React.JSX.Element {
       >
         <p>
           Apakah Anda yakin ingin menghapus surat izin untuk{" "}
-          <strong className="text-slate-900">{deletingIzin?.nama}</strong>? Catatan
-          surat izin ini akan dihapus secara permanen dari server.
+          <strong className="text-slate-900">{deletingIzin?.nama}</strong>?
+          Catatan surat izin ini akan dihapus secara permanen dari server.
         </p>
       </ConfirmSheet>
 
-      {/* Modal Tanda Tangan Guru Piket */}
+      {/* Tanda tangan guru piket */}
       <SignaturePadModal
         isOpen={showSigModal}
         onClose={() => setShowSigModal(false)}
@@ -1190,58 +1112,34 @@ export default function Dashboard(): React.JSX.Element {
         signerName={user?.nama || "Guru Piket"}
       />
 
-      {/* Modal Ekspor Laporan Bulanan Format Sudin */}
+      {/* Ekspor laporan bulanan format Sudin */}
       <ModalExportLaporanSudin
         isOpen={isSudinModalOpen}
         onClose={() => setIsSudinModalOpen(false)}
       />
 
-      {/* Floating Bottom-Right Toast Notification */}
+      {/* Toast */}
       {notification && (
-        <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 sm:right-6 z-50 max-w-sm sm:max-w-md w-[calc(100vw-2rem)] sm:w-auto animate-in slide-in-from-bottom-5 fade-in duration-200 pointer-events-auto">
+        <div className="pointer-events-auto fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] right-4 z-50 w-[calc(100vw-2rem)] max-w-sm animate-in fade-in slide-in-from-bottom-5 duration-200 sm:right-6 sm:w-auto sm:max-w-md lg:bottom-6">
           <div
-            className={`p-4 rounded-2xl border shadow-2xl backdrop-blur-md flex items-start gap-3 relative ${
-              notification.type === "success"
-                ? "bg-slate-900/95 border-emerald-500/40 text-white shadow-emerald-950/30"
-                : notification.type === "info"
-                  ? "bg-slate-900/95 border-blue-500/40 text-white shadow-blue-950/30"
-                  : "bg-slate-900/95 border-rose-500/40 text-white shadow-rose-950/30"
-            }`}
+            role={notification.type === "error" ? "alert" : "status"}
+            className="flex items-start gap-3 rounded-lg bg-slate-900 py-3 pl-4 pr-3 text-white shadow-lg"
           >
-            {notification.type === "success" ? (
-              <div className="p-1 rounded-xl bg-emerald-500/20 text-emerald-400 flex-shrink-0 mt-0.5">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
-            ) : notification.type === "info" ? (
-              <div className="p-1 rounded-xl bg-blue-500/20 text-blue-400 flex-shrink-0 mt-0.5">
-                <Info className="w-5 h-5" />
-              </div>
-            ) : (
-              <div className="p-1 rounded-xl bg-rose-500/20 text-rose-400 flex-shrink-0 mt-0.5">
-                <AlertCircle className="w-5 h-5" />
-              </div>
-            )}
-
-            <div className="flex-1 pr-6 min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider mb-0.5 text-slate-400">
-                {notification.type === "success"
-                  ? "Berhasil"
-                  : notification.type === "info"
-                    ? "Informasi"
-                    : "Pemberitahuan"}
-              </p>
-              <p className="text-xs sm:text-sm font-medium leading-relaxed text-slate-100 break-words">
-                {notification.message}
-              </p>
-            </div>
-
+            <span
+              aria-hidden
+              className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${toastDot}`}
+            />
+            <p className="min-w-0 flex-1 break-words text-sm leading-relaxed">
+              {notification.message}
+            </p>
             <button
               type="button"
               onClick={() => setNotification(null)}
-              className="absolute top-3.5 right-3.5 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
-              title="Tutup Notifikasi"
+              className="rounded-md p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+              title="Tutup notifikasi"
+              aria-label="Tutup notifikasi"
             >
-              <X className="w-4 h-4" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>

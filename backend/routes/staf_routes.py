@@ -24,6 +24,8 @@ def get_all_staf():
                 "username": u.username,
                 "nama": u.nama,
                 "role": u.role,
+                "active_device_id": getattr(u, 'active_device_id', None),
+                "last_active_at": u.last_active_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(u, 'last_active_at', None) else None,
                 "has_signature": bool(u.tanda_tangan),
                 "foto_profil": u.foto_profil,
                 "must_change_password": bool(getattr(u, 'must_change_password', False)),
@@ -56,8 +58,8 @@ def create_staf():
         return jsonify({"success": False, "message": "Nama lengkap guru/staf wajib diisi."}), 400
     if not username:
         return jsonify({"success": False, "message": "NIP / Username staf wajib diisi."}), 400
-    if role not in ('admin', 'piket'):
-        return jsonify({"success": False, "message": "Role staf tidak valid (pilihan: admin atau piket)."}), 400
+    if role not in ('admin', 'piket', 'perpus'):
+        return jsonify({"success": False, "message": "Role staf tidak valid (pilihan: admin, piket, atau perpus)."}), 400
 
     # Kata sandi awal otomatis sama dengan NIP/Username jika kosong
     if not password:
@@ -122,7 +124,7 @@ def update_staf(id):
 
     if nama:
         user.nama = nama
-    if role and role in ('admin', 'piket'):
+    if role and role in ('admin', 'piket', 'perpus'):
         # Lindungi akun admin utama agar tidak berubah role secara tidak sengaja
         if user.username == 'admin' and role != 'admin':
             return jsonify({"success": False, "message": "Role akun Administrator utama tidak dapat diubah."}), 403
@@ -276,5 +278,75 @@ def reset_staf_signature(id):
     except Exception as e:
         db.session.rollback()
         return jsonify({"success": False, "message": str(e)}), 500
+
+
+@staf_bp.route('/api/admin/perpus/reset-device', methods=['POST'])
+@token_required
+@role_required(['admin'])
+def reset_perpus_device():
+    """
+    Admin mereset kunci perangkat perpustakaan (active_device_id)
+    apabila komputer perpustakaan diganti, browser di-clear cache, atau terjadi session lock.
+    Mendukung reset user_id spesifik atau seluruh akun perpus jika tidak ada user_id.
+    """
+    from utils.auth_middleware import invalidate_account_cache
+    data = request.get_json(silent=True) or {}
+    target_user_id = data.get('user_id')
+    current_u = getattr(request, 'current_user', {})
+
+    try:
+        if target_user_id:
+            user = User.query.get(target_user_id)
+            if not user or user.role != 'perpus':
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "message": "Akun perpustakaan tidak ditemukan."
+                }), 404
+            
+            user.active_device_id = None
+            db.session.commit()
+            invalidate_account_cache(user.role, user.id)
+
+            record_audit_log(
+                user_id=current_u.get('user_id'),
+                role=current_u.get('role', 'admin'),
+                user_name=current_u.get('identifier', 'Admin'),
+                action='RESET_PERPUS_DEVICE',
+                target_type='User',
+                target_id=user.id,
+                keterangan=f"Mereset kunci perangkat perpustakaan untuk staf {user.nama} ({user.username})"
+            )
+
+            return jsonify({
+                "status": "success",
+                "success": True,
+                "message": f"Kunci perangkat perpustakaan untuk '{user.nama}' ({user.username}) berhasil direset."
+            }), 200
+
+        perpus_users = User.query.filter_by(role="perpus").all()
+        for p_user in perpus_users:
+            p_user.active_device_id = None
+            invalidate_account_cache(p_user.role, p_user.id)
+        db.session.commit()
+
+        record_audit_log(
+            user_id=current_u.get('user_id'),
+            role=current_u.get('role', 'admin'),
+            user_name=current_u.get('identifier', 'Admin'),
+            action='RESET_PERPUS_DEVICE_ALL',
+            target_type='User',
+            keterangan="Mereset seluruh kunci perangkat perpustakaan"
+        )
+
+        return jsonify({
+            "status": "success",
+            "success": True,
+            "message": "Kunci seluruh perangkat perpustakaan berhasil direset."
+        }), 200
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"status": "error", "success": False, "message": str(e)}), 500
+
 
 

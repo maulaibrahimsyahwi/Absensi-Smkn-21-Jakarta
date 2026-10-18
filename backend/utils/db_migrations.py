@@ -33,6 +33,9 @@ def migrate_postgres_columns(conn):
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS foto_profil TEXT;",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS active_session_token VARCHAR(128);",
         "ALTER TABLE users ALTER COLUMN active_session_token TYPE VARCHAR(128);",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_device VARCHAR(64);",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS active_device_id VARCHAR(128) DEFAULT NULL;",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMP DEFAULT NULL;",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE;",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_totp_step BIGINT;",
         "ALTER TABLE users ALTER COLUMN two_factor_secret TYPE TEXT;",
@@ -114,6 +117,19 @@ def seed_default_staff():
         print("[SECURITY ALERT] Wajib segera login dan ganti password!")
     else:
         print("[INIT] Database PostgreSQL dan akun staf siap.")
+
+    if not User.query.filter_by(username='petugas_perpus').first():
+        init_perpus_pass = os.environ.get('INITIAL_PERPUS_PASSWORD') or 'perpus21'
+        perpus_user = User(
+            username='petugas_perpus',
+            password=generate_password_hash(init_perpus_pass, method='scrypt'),
+            nama='Petugas Perpustakaan SMKN 21',
+            role='perpus',
+            must_change_password=False
+        )
+        db.session.add(perpus_user)
+        db.session.commit()
+        print(f"[SECURITY ALERT] Akun perpustakaan baru dibuat dengan username: petugas_perpus, password: {init_perpus_pass}")
 
 
 def seed_default_schedule():

@@ -127,13 +127,13 @@ export default function ExportMenu<F extends string>({
     <div ref={ref} className={`relative ${className}`}>
       <Button
         variant="outline"
-        className="w-full"
+        className="w-full min-w-0 px-2.5 sm:px-4 text-xs sm:text-sm font-semibold"
         aria-haspopup="menu"
         aria-expanded={open}
-        icon={<Download className="h-4 w-4" />}
+        icon={<Download className="h-4 w-4 shrink-0" />}
         onClick={() => setOpen((o) => !o)}
       >
-        Unduh rekap
+        <span className="truncate">Unduh rekap</span>
       </Button>
 
       {isMobile ? (

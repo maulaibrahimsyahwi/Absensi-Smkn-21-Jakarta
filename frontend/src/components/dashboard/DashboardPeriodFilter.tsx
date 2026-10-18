@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, UserPlus, ClipboardCheck, Building2 } from "lucide-react";
+import { ArrowLeft, ClipboardCheck, Building2 } from "lucide-react";
 import CustomDropdown, { DropdownOption } from "../CustomDropdown";
 import ExportMenu, { EXPORT_FORMATS, ExportOption } from "../ui/ExportMenu";
 import SegmentedControl, { SegmentedOption } from "../ui/SegmentedControl";
@@ -36,6 +36,9 @@ const MODE_OPTIONS: SegmentedOption<"bulan" | "tahun">[] = [
   { value: "tahun", label: "Tahun" },
 ];
 
+const outlineBtn =
+  "inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 sm:px-3 text-xs sm:text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer sm:w-auto min-w-0";
+
 export default function DashboardPeriodFilter({
   periodeMode,
   setPeriodeMode,
@@ -56,94 +59,88 @@ export default function DashboardPeriodFilter({
     currentMode === "bulan"
       ? `${namaBulanTerpilih} ${selectedTahun}`
       : `Tahun ${selectedTahun}`;
+  const hasExtraAction = isPiket || Boolean(onOpenSudin);
 
   return (
     <>
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Judul + aksi */}
+      <div className="flex w-full min-w-0 max-w-full flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
           <Link
             to={backTarget || (isPiket ? "/portal-piket" : "/portal-admin")}
-            className="grid h-11 w-11 place-items-center rounded-xl bg-white border border-slate-200 hover:bg-slate-50 transition-colors shadow-2xs text-slate-600 shrink-0"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
             title="Kembali ke Beranda Portal"
             aria-label="Kembali ke Beranda Portal"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="h-4 w-4" />
           </Link>
           <div className="min-w-0 flex-1">
-            <h1 className="text-base sm:text-2xl font-bold text-slate-900 tracking-tight leading-tight">
-              {isPiket ? "Rekapitulasi Piket" : "Rekapitulasi Presensi Siswa"}
+            <h1 className="text-lg font-semibold leading-tight tracking-tight text-slate-900 sm:text-xl truncate">
+              {isPiket ? "Rekapitulasi piket" : "Rekapitulasi presensi siswa"}
             </h1>
-            <p className="text-xs text-slate-500 leading-snug">
+            <p className="text-xs sm:text-sm text-slate-500 truncate">
               {isPiket
-                ? "Laporan presensi & kedisiplinan siswa SMKN 21"
-                : "Laporan kehadiran, perpustakaan, & ketertiban siswa SMKN 21"}
+                ? "Presensi dan kedisiplinan siswa SMKN 21"
+                : "Kehadiran, perpustakaan, dan ketertiban siswa SMKN 21"}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap sm:flex-nowrap w-full sm:w-auto">
-          {isPiket ? (
-            <Link
-              to="/piket"
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 transition-all shadow-2xs flex-1 sm:flex-none whitespace-nowrap"
-            >
-              <ClipboardCheck className="w-4 h-4 shrink-0" />
-              <span>Meja Piket</span>
+        <div
+          className={`${
+            hasExtraAction ? "grid grid-cols-2" : "flex"
+          } w-full min-w-0 gap-2 sm:flex sm:w-auto sm:items-center`}
+        >
+          {isPiket && (
+            <Link to="/piket" className={outlineBtn}>
+              <ClipboardCheck className="h-4 w-4 shrink-0 text-slate-500" />
+              <span className="truncate">Meja piket</span>
             </Link>
-          ) : (
-            ""
           )}
 
-          {/* Tombol Laporan Bulanan Sudin */}
           {onOpenSudin && (
             <button
               type="button"
               onClick={onOpenSudin}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-bold rounded-xl bg-blue-50 border border-blue-200 text-blue-800 hover:bg-blue-100 transition-all shadow-2xs flex-1 sm:flex-none whitespace-nowrap cursor-pointer"
+              className={outlineBtn}
               title="Laporan Bulanan Format Suku Dinas Pendidikan"
             >
-              <Building2 className="w-4 h-4 shrink-0 text-blue-700" />
-              <span>Format Sudin</span>
+              <Building2 className="h-4 w-4 shrink-0 text-slate-500" />
+              <span className="truncate">Format Sudin</span>
             </button>
           )}
 
-          {/* Export Menu */}
           <ExportMenu<"pdf" | "xlsx" | "xls" | "csv">
             title="Unduh Rekap Laporan"
             subtitle={`Periode: ${periodText}`}
             options={EXPORT_LIST}
             onSelect={onExport}
-            className="flex-1 sm:flex-none"
+            className="w-full min-w-0 sm:w-auto"
           />
         </div>
       </div>
 
-      {/* FILTER PERIODE WAKTU (PER BULAN & PER TAHUN) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 sm:p-4 mb-4 sm:mb-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-4">
-        {/* Toggle Mode: Per Bulan vs Per Tahun */}
-        <div className="w-full sm:w-auto">
-          <SegmentedControl
-            value={currentMode}
-            onChange={(m) => setPeriodeMode(m)}
-            options={MODE_OPTIONS}
-            ariaLabel="Pilih mode periode waktu"
-            className="w-full sm:w-44"
-          />
-        </div>
+      {/* Periode waktu */}
+      <div className="flex w-full min-w-0 max-w-full flex-col items-stretch justify-between gap-2.5 border-y border-slate-200 py-3 sm:flex-row sm:items-center sm:gap-4">
+        <SegmentedControl
+          value={currentMode}
+          onChange={(m) => setPeriodeMode(m)}
+          options={MODE_OPTIONS}
+          ariaLabel="Pilih mode periode waktu"
+          className="w-full sm:w-44 shrink-0"
+        />
 
-        {/* Dropdown Pemilih Bulan & Tahun */}
         <div
           className={`grid ${
             currentMode === "bulan" ? "grid-cols-2" : "grid-cols-1"
-          } sm:flex sm:items-center gap-2 sm:gap-2.5 w-full sm:w-auto`}
+          } w-full min-w-0 gap-2 sm:flex sm:w-auto sm:items-center sm:gap-2.5`}
         >
           {currentMode === "bulan" && (
             <CustomDropdown
               value={selectedBulan}
               onChange={(val) => setSelectedBulan(Number(val))}
               options={bulanDropdownOptions}
-              className="w-full sm:w-auto sm:flex-none sm:min-w-[130px]"
+              className="w-full min-w-0 sm:w-auto sm:min-w-[130px] sm:flex-none"
             />
           )}
 
@@ -151,7 +148,7 @@ export default function DashboardPeriodFilter({
             value={selectedTahun}
             onChange={(val) => setSelectedTahun(Number(val))}
             options={tahunDropdownOptions}
-            className="w-full sm:w-auto sm:flex-none sm:min-w-[110px]"
+            className="w-full min-w-0 sm:w-auto sm:min-w-[110px] sm:flex-none"
           />
         </div>
       </div>

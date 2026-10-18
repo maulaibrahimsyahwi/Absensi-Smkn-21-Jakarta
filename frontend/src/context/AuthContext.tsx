@@ -13,6 +13,7 @@ import {
   stashFirstLoginSecret,
   clearFirstLoginSecret,
 } from "../utils/firstLoginSecret";
+import { getDeviceId, getOrCreateDeviceId } from "../utils/deviceFingerprint";
 
 export interface LoginResult {
   success: boolean;
@@ -34,6 +35,7 @@ export interface AuthContextType {
   isAdmin: boolean;
   isPiket: boolean;
   isSiswa: boolean;
+  isPerpus: boolean;
   initializing: boolean;
   login: (
     username: string,
@@ -297,6 +299,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
         role,
         totp_code: totpCode,
         hp_field: hpField,
+        device_id:
+          role === "perpus"
+            ? getOrCreateDeviceId()
+            : (localStorage.getItem("perpus_device_id") || getDeviceId()),
       });
 
       if (res.data && res.data.success) {
@@ -562,6 +568,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       isAdmin: user?.role === "admin",
       isPiket: user?.role === "piket",
       isSiswa: user?.role === "siswa",
+      isPerpus: user?.role === "perpus",
       initializing,
       login,
       logout,

@@ -20,12 +20,14 @@ export const SCHOOL_PROFILE = {
   kontak: "Tata Usaha (smknegeri21jakarta@gmail.com / (021) 4246513)",
   masaHapus: "365 hari setelah status siswa menjadi Alumni atau pindah sekolah",
   kepsek: {
-    nama: "", // Isi nama definitif setelah pengesahan resmi
-    nip: "196904151994121002",
+    nama: "Tuti Masrihani, S.Pd, M.M",
+    nip: "196703311990032002",
+    nipFormatted: "19670331 199003 2 002",
   },
   wakasek: {
     nama: "", // Isi nama definitif setelah pengesahan resmi
     nip: "197805122008011015",
+    nipFormatted: "19780512 200801 1 015",
   },
 };
 

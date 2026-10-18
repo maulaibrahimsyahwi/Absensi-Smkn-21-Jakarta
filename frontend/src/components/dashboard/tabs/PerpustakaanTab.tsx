@@ -1,5 +1,4 @@
 import React, { useMemo } from "react";
-import { Inbox, Clock, BookOpen } from "lucide-react";
 import { getJurusanInfo } from "../../../constants/schoolData";
 import { useTableSort } from "../../../hooks/useTableSort";
 import SortableTh from "../../ui/SortableTh";
@@ -48,83 +47,66 @@ export default function PerpustakaanTab({
 
   const sortProps = { sortKey, sortDir, onSort };
 
+  const kelasLabel = (kelas: string) => {
+    const kode = getJurusanInfo(kelas)?.kode;
+    return (
+      <>
+        {kelas}
+        {kode && kode !== kelas && (
+          <span className="ml-1.5 text-slate-400">{kode}</span>
+        )}
+      </>
+    );
+  };
+
+  const empty = (
+    <div className="px-4 py-14 text-center">
+      <p className="text-sm font-medium text-slate-700">
+        Tidak ada data kunjungan perpustakaan
+      </p>
+      <p className="mt-0.5 text-xs text-slate-500">
+        Pada periode{" "}
+        {periodeMode === "bulan"
+          ? `${namaBulanTerpilih} ${selectedTahun}`
+          : `Tahun ${selectedTahun}`}
+        .
+      </p>
+    </div>
+  );
+
   return (
-    <div>
-      {/* 1. Mobile & Tablet Portrait Cards View (< lg) */}
-      <div className="divide-y divide-slate-100 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:p-3 lg:hidden">
+    <div className="w-full min-w-0 max-w-full">
+      {/* 1. Daftar (< md) */}
+      <div className="md:hidden w-full min-w-0 max-w-full">
         {filteredPerpus.length === 0 ? (
-          <div className="col-span-2 py-12 text-center text-slate-400 p-4">
-            <Inbox className="w-10 h-10 text-slate-300 mx-auto mb-2 stroke-1" />
-            <p className="font-semibold text-slate-600 text-sm">
-              Tidak Ada Data Kunjungan Perpustakaan
-            </p>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Pada periode{" "}
-              {periodeMode === "bulan"
-                ? `${namaBulanTerpilih} ${selectedTahun}`
-                : `Tahun ${selectedTahun}`}
-              .
-            </p>
-          </div>
+          empty
         ) : (
-          displayList.map((item, index) => {
-            const jurInfo = getJurusanInfo(item.kelas) || {
-              badge: "bg-slate-100 text-slate-700 border-slate-200",
-              kode: item.kelas,
-            };
-            return (
-              <div
-                key={item.id || index}
-                className="p-4 hover:bg-slate-50/60 transition-colors bg-white md:rounded-2xl md:border md:border-slate-200"
-              >
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="min-w-0">
-                    <p className="font-bold text-slate-900 text-sm truncate">
-                      {item.nama}
-                    </p>
-                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                      <span className="text-[11px] font-bold text-slate-700">
-                        {item.kelas}
-                      </span>
-                      <span
-                        className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${jurInfo.badge}`}
-                      >
-                        {jurInfo.kode}
-                      </span>
-                    </div>
-                  </div>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border border-indigo-200 bg-indigo-50 text-indigo-700 shrink-0">
-                    <BookOpen className="w-3 h-3 text-indigo-600" />
-                    <span>Perpus</span>
-                  </span>
-                </div>
-
-                <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/60 text-xs mb-2">
-                  <span className="text-slate-400 text-[11px] block mb-0.5">
-                    Keperluan
-                  </span>
-                  <p className="font-semibold text-slate-800">
-                    {item.keperluan}
+          <ul className="divide-y divide-slate-100">
+            {displayList.map((item, index) => (
+              <li key={item.id || index} className="space-y-1.5 px-3.5 py-3 sm:px-4">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">
+                    {item.nama}
                   </p>
-                </div>
-
-                <div className="flex items-center text-slate-400 text-xs gap-1.5 pt-1.5 border-t border-slate-100">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="text-slate-600 font-medium">
-                    {item.waktu}
+                  <span className="shrink-0 text-xs text-slate-500">
+                    {kelasLabel(item.kelas)}
                   </span>
                 </div>
-              </div>
-            );
-          })
+                <p className="text-sm text-slate-700">{item.keperluan}</p>
+                <p className="font-mono text-xs tabular-nums text-slate-500">
+                  {item.waktu}
+                </p>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
-      {/* 2. Desktop Table View (>= lg) */}
-      <div className="hidden max-h-[calc(100dvh-18rem)] overflow-auto lg:block">
-        <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[640px]">
+      {/* 2. Tabel (>= md) */}
+      <div className="hidden w-full min-w-0 max-w-full overflow-x-auto scroll-touch md:block">
+        <table className="w-full min-w-[640px] border-collapse text-left text-sm">
           <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_rgb(226,232,240)]">
-            <tr className="border-b border-slate-200 bg-slate-50">
+            <tr>
               <SortableTh
                 label="Waktu Kunjungan"
                 field="waktu"
@@ -142,60 +124,26 @@ export default function PerpustakaanTab({
           <tbody className="divide-y divide-slate-100">
             {filteredPerpus.length === 0 ? (
               <tr>
-                <td colSpan={4} className="py-12 text-center text-slate-400">
-                  <div className="flex flex-col items-center justify-center">
-                    <Inbox className="w-10 h-10 text-slate-300 mb-2 stroke-1" />
-                    <p className="font-semibold text-slate-600 text-sm">
-                      Tidak Ada Data Kunjungan Perpustakaan
-                    </p>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Pada periode{" "}
-                      {periodeMode === "bulan"
-                        ? `${namaBulanTerpilih} ${selectedTahun}`
-                        : `Tahun ${selectedTahun}`}
-                      .
-                    </p>
-                  </div>
-                </td>
+                <td colSpan={4}>{empty}</td>
               </tr>
             ) : (
-              displayList.map((item, index) => {
-                const jurInfo = getJurusanInfo(item.kelas) || {
-                  badge: "bg-slate-100 text-slate-700 border-slate-200",
-                  kode: item.kelas,
-                };
-                return (
-                  <tr
-                    key={item.id || index}
-                    className="hover:bg-slate-50/70 transition-colors"
-                  >
-                    <td className="py-4 px-6 text-slate-600 font-medium font-mono text-xs whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{item.waktu}</span>
-                      </div>
-                    </td>
-                    <td className="py-4 px-6 font-semibold text-slate-900">
-                      {item.nama}
-                    </td>
-                    <td className="py-4 px-6">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-slate-800 text-xs">
-                          {item.kelas}
-                        </span>
-                        <span
-                          className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${jurInfo.badge}`}
-                        >
-                          {jurInfo.kode}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-4 px-6 font-semibold text-slate-900">
-                      {item.keperluan}
-                    </td>
-                  </tr>
-                );
-              })
+              displayList.map((item, index) => (
+                <tr
+                  key={item.id || index}
+                  className="transition-colors hover:bg-slate-50/70"
+                >
+                  <td className="whitespace-nowrap px-6 py-3 font-mono text-xs tabular-nums text-slate-500">
+                    {item.waktu}
+                  </td>
+                  <td className="px-6 py-3 font-medium text-slate-900">
+                    {item.nama}
+                  </td>
+                  <td className="px-6 py-3 text-slate-700">
+                    {kelasLabel(item.kelas)}
+                  </td>
+                  <td className="px-6 py-3 text-slate-700">{item.keperluan}</td>
+                </tr>
+              ))
             )}
           </tbody>
         </table>

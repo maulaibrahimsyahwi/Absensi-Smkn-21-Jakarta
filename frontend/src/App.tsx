@@ -49,7 +49,7 @@ function AppLayout() {
       className={`font-sans ${
         isKioskMode
           ? "h-screen w-screen overflow-hidden bg-black"
-          : "flex min-h-dvh w-full max-w-full flex-col overflow-x-clip bg-slate-50 text-slate-800"
+          : "flex min-h-dvh w-full max-w-full min-w-0 flex-col overflow-x-hidden bg-slate-50 text-slate-800"
       }`}
     >
       <OnboardingGate />
@@ -62,14 +62,14 @@ function AppLayout() {
         className={
           isKioskMode
             ? "h-screen w-screen overflow-hidden"
-            : `flex w-full max-w-full flex-1 flex-col overflow-x-clip ${
+            : `flex w-full max-w-full min-w-0 flex-1 flex-col overflow-x-hidden ${
                 showBottomNav
                   ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6"
                   : "pb-6"
               }`
         }
       >
-        <div key={location.pathname} className="flex flex-1 flex-col animate-in fade-in duration-300">
+        <div key={location.pathname} className="flex w-full max-w-full min-w-0 flex-1 flex-col animate-in fade-in duration-300">
           <ErrorBoundary resetKey={location.pathname} fullscreen={!isKioskMode}>
             <Suspense fallback={<RouteAwareSkeleton />}>
               <Routes>
@@ -94,7 +94,29 @@ function AppLayout() {
               path="/perpus"
               element={
                 <ProtectedRoute
-                  allowedRoles={["siswa", "piket", "admin"]}
+                  allowedRoles={["siswa", "piket", "admin", "perpus"]}
+                  requireBiometric={true}
+                >
+                  <AbsensiPerpus />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/perpus/absensi"
+              element={
+                <ProtectedRoute
+                  allowedRoles={["siswa", "piket", "admin", "perpus"]}
+                  requireBiometric={true}
+                >
+                  <AbsensiPerpus />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/perpus/kiosk"
+              element={
+                <ProtectedRoute
+                  allowedRoles={["siswa", "piket", "admin", "perpus"]}
                   requireBiometric={true}
                 >
                   <AbsensiPerpus />
@@ -182,12 +204,12 @@ function AppLayout() {
               }
             />
 
-            {/* Rute Khusus Pengumuman Libur Sekolah (Siswa, Guru Piket, Admin) */}
+            {/* Rute Khusus Pengumuman Libur Sekolah (Siswa & Guru Piket) */}
             <Route
               path="/libur"
               element={
                 <ProtectedRoute
-                  allowedRoles={["siswa", "piket", "admin"]}
+                  allowedRoles={["siswa", "piket"]}
                   allowOnHoliday={true}
                 >
                   <HalamanLibur />

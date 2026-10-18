@@ -21,6 +21,7 @@ import {
   ShieldAlert,
   CloudOff,
   Stethoscope,
+  FlaskConical,
 } from "lucide-react";
 import FaceSilhouetteGuide from "../components/FaceSilhouetteGuide";
 import { useAuth } from "../context/AuthContext";
@@ -169,6 +170,7 @@ export default function AbsensiHarian(): React.JSX.Element {
   const {
     geoState,
     checkGeofence,
+    simulateLocation,
     isGpsValid,
     isGpsWaiting,
     isGpsBlocked,
@@ -202,11 +204,13 @@ export default function AbsensiHarian(): React.JSX.Element {
   // Status Dispensasi Khusus Medis Biometrik (Misal cedera atau perban wajah)
   const isMedicalExempt = Boolean(
     user?.is_medical_exempt ||
-    (user?.medical_exemption_until && new Date(user.medical_exemption_until + "T23:59:59") >= new Date())
+    (user?.medical_exemption_until &&
+      new Date(user.medical_exemption_until + "T23:59:59") >= new Date()),
   );
 
   // Liveness Detection Adaptif & Anti-DDoS Polling
   const verifiedTokenRef = useRef<string | null>(null);
+  const isSubmittingRef = useRef<boolean>(false);
   const {
     isFaceDetected,
     eyeState,
@@ -225,17 +229,17 @@ export default function AbsensiHarian(): React.JSX.Element {
     onLiveVerified: (token) => {
       if (token) verifiedTokenRef.current = token;
       setCountdown(0);
-      // Langsung eksekusi pemotretan tanpa jeda 3 detik pasca-kedipan
-      setTimeout(() => {
-        captureRef.current();
-      }, 50);
+      // Eksekusi pemotretan otomatis pasca-kedipan valid
+      captureRef.current();
     },
     pollIntervalMs: 250,
   });
 
-  const isReadyForCapture = isLiveVerified || isMedicalExempt || isOfflineFallback;
+  const isReadyForCapture =
+    isLiveVerified || isMedicalExempt || isOfflineFallback;
 
   const captureAndVerify = useCallback(async () => {
+    if (isSubmittingRef.current || loading) return;
     if (isAttendanceClosed) return;
     if (!effectiveGpsValid) return;
     if (isSiswa && attendanceToday?.already_attended) return;
@@ -258,8 +262,12 @@ export default function AbsensiHarian(): React.JSX.Element {
       return;
     }
 
+    isSubmittingRef.current = true;
     setLoading(true);
     try {
+      const tokenToUse = verifiedTokenRef.current || livenessToken;
+      verifiedTokenRef.current = null; // Segera kosongkan agar token sekali pakai tidak terkirim dua kali
+
       const payload = {
         image: imageSrc,
         latitude: geoState.latitude,
@@ -268,7 +276,7 @@ export default function AbsensiHarian(): React.JSX.Element {
         is_mock: geoState.isMock,
         gps_samples: geoState.gpsSamples || null,
         expected_siswa_id: isSiswa ? user?.id : null,
-        liveness_token: verifiedTokenRef.current || livenessToken,
+        liveness_token: tokenToUse,
         device_id: getDeviceId(),
         client_timestamp: Date.now(),
       };
@@ -346,7 +354,7 @@ export default function AbsensiHarian(): React.JSX.Element {
           latitude: geoState.latitude,
           longitude: geoState.longitude,
           accuracy: geoState.accuracy,
-          expected_siswa_id: isSiswa ? user?.id ?? null : null,
+          expected_siswa_id: isSiswa ? (user?.id ?? null) : null,
           device_id: getDeviceId(),
         });
         if (!saved) {
@@ -369,8 +377,8 @@ export default function AbsensiHarian(): React.JSX.Element {
         setResult({
           success: true,
           isOfflineBuffer: true,
-          nama: isSiswa ? (user?.nama || "Siswa") : "Mode Kiosk Siswa",
-          kelas: isSiswa ? (user?.kelas || "-") : "Offline Buffer",
+          nama: isSiswa ? user?.nama || "Siswa" : "Mode Kiosk Siswa",
+          kelas: isSiswa ? user?.kelas || "-" : "Offline Buffer",
           statusKehadiran: "Buffer Offline",
           waktuAbsen: waktuFormatted,
           message:
@@ -429,6 +437,7 @@ export default function AbsensiHarian(): React.JSX.Element {
       }, 3500);
     } finally {
       setLoading(false);
+      isSubmittingRef.current = false;
     }
   }, [
     webcamRef,
@@ -443,12 +452,13 @@ export default function AbsensiHarian(): React.JSX.Element {
     timeDriftSeconds,
     isAttendanceClosed,
     livenessToken,
+    loading,
   ]);
 
   const captureRef = useRef<() => Promise<void>>(() => Promise.resolve());
   captureRef.current = captureAndVerify;
 
-  // 2. Countdown Timer: HANYA BERJALAN JIKA KEDIPAN MATA TERVERIFIKASI ATAU DISPENSASI MEDIS AKTIF (3 Detik)
+  // 2. Countdown Timer: Otomatis memicu pemotretan untuk dispensasi medis biometrik atau fallback offline
   useEffect(() => {
     if (
       isAttendanceClosed ||
@@ -459,6 +469,12 @@ export default function AbsensiHarian(): React.JSX.Element {
       (isSiswa && attendanceToday?.already_attended)
     ) {
       if (!isReadyForCapture) setCountdown(3);
+      return;
+    }
+
+    // Jika kedipan liveness berhasil, onLiveVerified telah memicu pemotretan secara langsung.
+    // Cegah countdown memicu request duplikat kedua yang menghabiskan token liveness!
+    if (isLiveVerified) {
       return;
     }
 
@@ -476,6 +492,7 @@ export default function AbsensiHarian(): React.JSX.Element {
     isAttendanceClosed,
     countdown,
     isReadyForCapture,
+    isLiveVerified,
     loading,
     result,
     effectiveGpsValid,
@@ -726,15 +743,39 @@ export default function AbsensiHarian(): React.JSX.Element {
             >
               <CloudOff className="w-4 h-4 shrink-0" />
               <span>
-                <span className="hidden sm:inline">Buffer </span>Offline ({offlineQueueCount})
+                <span className="hidden sm:inline">Buffer </span>Offline (
+                {offlineQueueCount})
               </span>
             </button>
           )}
 
+          {/* Developer GPS Simulation Button */}
+          <button
+            type="button"
+            onClick={() => simulateLocation(!geoState.isWithinRadius)}
+            title="Toggle Simulasi Lokasi SMKN 21 (Developer Test)"
+            className={`inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[48px] rounded-xl backdrop-blur-md border text-xs font-bold transition active:scale-95 cursor-pointer shadow-md ${
+              geoState.simulated
+                ? "bg-purple-950/80 border-purple-400 text-purple-200 hover:bg-purple-900/90"
+                : "bg-black/60 hover:bg-purple-950/50 border-white/20 hover:border-purple-400/50 text-purple-300"
+            }`}
+          >
+            <FlaskConical className="w-4 h-4 text-purple-400 shrink-0" />
+            <span className="hidden sm:inline">
+              {geoState.simulated
+                ? geoState.isWithinRadius
+                  ? "Dev: SMKN 21"
+                  : "Dev: Luar"
+                : "Simulasi GPS"}
+            </span>
+            <span className="sm:hidden">Dev</span>
+          </button>
+
           <div className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-slate-300 text-xs font-semibold shadow-lg">
             <Clock className="w-4 h-4 text-blue-400" />
             <span>
-              {attendanceToday?.jam_buka || "05:00"} - {attendanceToday?.jam_batas || "06:30"} WIB
+              {attendanceToday?.jam_buka || "05:00"} -{" "}
+              {attendanceToday?.jam_batas || "06:30"} WIB
               {attendanceToday?.mode_darurat ? " (Darurat)" : ""}
             </span>
           </div>
@@ -779,7 +820,9 @@ export default function AbsensiHarian(): React.JSX.Element {
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-600/95 border border-emerald-400 text-white font-bold text-xs shadow-xl backdrop-blur-md">
             <Stethoscope className="w-4 h-4 text-emerald-200 shrink-0" />
             <span>
-              Dispensasi Medis Biometrik: {user?.medical_exemption_alasan || "Cedera/Perban Wajah"} (Kedipan Dibypass)
+              Dispensasi Medis Biometrik:{" "}
+              {user?.medical_exemption_alasan || "Cedera/Perban Wajah"} (Kedipan
+              Dibypass)
             </span>
           </div>
         </div>
@@ -803,7 +846,9 @@ export default function AbsensiHarian(): React.JSX.Element {
               result.isOfflineBuffer
                 ? "bg-amber-950/95 border-amber-400 text-amber-50 shadow-amber-950/80"
                 : result.success
-                  ? (result.statusKehadiran || "").toLowerCase().includes("terlambat")
+                  ? (result.statusKehadiran || "")
+                      .toLowerCase()
+                      .includes("terlambat")
                     ? "bg-amber-950/95 border-amber-400 text-amber-50 shadow-amber-950/80"
                     : "bg-emerald-950/95 border-emerald-400 text-emerald-50 shadow-emerald-950/80"
                   : "bg-rose-950/95 border-rose-400 text-rose-50 shadow-rose-950/80"
@@ -831,7 +876,8 @@ export default function AbsensiHarian(): React.JSX.Element {
 
             {/* Nama Siswa Ekstra Besar (3-5 Meter) */}
             <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight max-w-full truncate px-2">
-              {result.nama || (result.success ? "Siswa SMKN 21" : "Tidak Teridentifikasi")}
+              {result.nama ||
+                (result.success ? "Siswa SMKN 21" : "Tidak Teridentifikasi")}
             </h1>
 
             {/* Kelas & Waktu Absen */}
@@ -865,7 +911,10 @@ export default function AbsensiHarian(): React.JSX.Element {
             {result.is_flagged_proxy && (
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/20 text-amber-300 text-xs font-bold border border-amber-500/40">
                 <Flag className="w-4 h-4 shrink-0" />
-                <span>{result.proxy_note || "Peringatan: 1 HP terdeteksi bergantian"}</span>
+                <span>
+                  {result.proxy_note ||
+                    "Peringatan: 1 HP terdeteksi bergantian"}
+                </span>
               </div>
             )}
           </div>
@@ -996,6 +1045,23 @@ export default function AbsensiHarian(): React.JSX.Element {
             <span className="w-2 h-2 rounded-full bg-blue-400 animate-ping"></span>
             <span>Mencari Sinyal Lokasi </span>
           </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => simulateLocation(true)}
+              className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 active:bg-purple-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-purple-600/30 cursor-pointer border border-purple-400/40"
+            >
+              <FlaskConical className="w-4 h-4" />
+              <span>Simulasi Lokasi SMKN 21 (Dev)</span>
+            </button>
+            <Link
+              to={backTarget}
+              className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-xs sm:text-sm transition-all border border-white/10"
+            >
+              Kembali
+            </Link>
+          </div>
         </div>
       )}
 
@@ -1035,6 +1101,15 @@ export default function AbsensiHarian(): React.JSX.Element {
               <span>Cek Ulang</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => simulateLocation(true)}
+              className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 active:bg-purple-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-purple-600/30 cursor-pointer border border-purple-400/40"
+            >
+              <FlaskConical className="w-4 h-4" />
+              <span>Simulasi Lokasi SMKN 21 (Dev)</span>
+            </button>
+
             <Link
               to="/izin"
               className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-amber-500/25"
@@ -1051,34 +1126,6 @@ export default function AbsensiHarian(): React.JSX.Element {
           </div>
         </div>
       )}
-
-      {/* 8. Floating Bottom Button: Pindai Langsung & Badge UU PDP */}
-      <div className="absolute bottom-4 sm:bottom-6 inset-x-0 flex flex-col items-center gap-2.5 z-20 pointer-events-auto px-4 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
-        <button
-          onClick={() => {
-            if (!isReadyForCapture) return;
-            setResult(null);
-            captureAndVerify();
-          }}
-          disabled={loading || !effectiveGpsValid || !isReadyForCapture}
-          className="press px-6 py-3 min-h-[48px] rounded-2xl bg-blue-600 hover:bg-blue-500 font-bold text-white transition-all flex items-center justify-center gap-2.5 shadow-2xl shadow-blue-500/40 disabled:opacity-50 backdrop-blur-md border border-white/20 text-xs sm:text-sm cursor-pointer disabled:cursor-not-allowed max-w-full text-center"
-        >
-          <Camera className="w-5 h-5 flex-shrink-0" />
-          <span className="truncate">
-            {isGpsWaiting && !isPjjActive
-              ? "Menunggu GPS..."
-              : !effectiveGpsValid
-                ? "Di Luar Lingkungan SMKN 21"
-                : !isFaceDetected
-                  ? "Posisikan Wajah"
-                  : !isLiveVerified
-                    ? isOfflineFallback
-                      ? "Ambil Foto (Offline)"
-                      : "Kedipkan Mata"
-                    : "Pindai Langsung"}
-          </span>
-        </button>
-      </div>
 
       {/* Modal Antrean Presensi Offline Buffer */}
       <OfflineQueueModal

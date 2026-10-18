@@ -21,8 +21,12 @@ import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
 import Button from "../ui/Button";
 import { FULLSCREEN_ROUTES } from "../../utils/navVisibility";
+import {
+  getStoredIdleTimeout,
+  IdleTimeoutOption,
+  IDLE_TIMEOUT_CHANGE_EVENT,
+} from "../../utils/idleTimeout";
 
-const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 const WARN_BEFORE_MS = 60 * 1000;
 const LOCK_KEY = "smkn21_piket_idle_locked";
 const ACTIVITY = [
@@ -35,10 +39,14 @@ const ACTIVITY = [
 ] as const;
 
 export default function IdleLockScreen() {
-  const { user, logout, isPiket, isAdmin } = useAuth();
+  const { user, logout, isPiket, isAdmin, isPerpus } = useAuth();
   const { pathname } = useLocation();
-  const isEligible = Boolean(user && (isPiket || isAdmin));
+  const isEligible = Boolean(user && (isPiket || isAdmin || isPerpus));
   const isKiosk = FULLSCREEN_ROUTES.includes(pathname);
+
+  const [idleMinutes, setIdleMinutes] = useState<IdleTimeoutOption>(() =>
+    getStoredIdleTimeout()
+  );
 
   const [isLocked, setIsLocked] = useState(() => {
     try {
@@ -53,6 +61,24 @@ export default function IdleLockScreen() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const lastActivity = useRef(Date.now());
+
+  // Sinkronisasi realtime saat opsi idle diubah di tab pengaturan atau tab browser lain
+  useEffect(() => {
+    const handleSync = (e: Event) => {
+      const custom = e as CustomEvent<IdleTimeoutOption>;
+      if (custom.detail !== undefined) {
+        setIdleMinutes(custom.detail);
+      } else {
+        setIdleMinutes(getStoredIdleTimeout());
+      }
+    };
+    window.addEventListener(IDLE_TIMEOUT_CHANGE_EVENT, handleSync);
+    window.addEventListener("storage", handleSync);
+    return () => {
+      window.removeEventListener(IDLE_TIMEOUT_CHANGE_EVENT, handleSync);
+      window.removeEventListener("storage", handleSync);
+    };
+  }, []);
 
   const lock = useCallback(() => {
     setIsLocked(true);
@@ -74,7 +100,13 @@ export default function IdleLockScreen() {
     }
   }, [isEligible]);
 
-  // Pantau aktivitas dengan timestamp; kiosk (/harian, /perpus) tidak dihitung idle
+  useEffect(() => {
+    if (idleMinutes === 0) {
+      setSecondsLeft(null);
+    }
+  }, [idleMinutes]);
+
+  // Pantau aktivitas dengan timestamp; kiosk (/harian, /perpus) & mode nonaktif (0 menit) tidak dihitung idle
   useEffect(() => {
     if (!isEligible || isLocked) return;
     lastActivity.current = Date.now();
@@ -83,16 +115,19 @@ export default function IdleLockScreen() {
       setSecondsLeft(null);
     };
     const check = () => {
-      if (isKiosk) {
+      if (isKiosk || idleMinutes === 0) {
         lastActivity.current = Date.now();
+        setSecondsLeft(null);
         return;
       }
-      const remaining = IDLE_TIMEOUT_MS - (Date.now() - lastActivity.current);
+      const idleTimeoutMs = idleMinutes * 60 * 1000;
+      const warnMs = Math.min(WARN_BEFORE_MS, idleTimeoutMs / 2);
+      const remaining = idleTimeoutMs - (Date.now() - lastActivity.current);
       if (remaining <= 0) {
         lock();
       } else {
         setSecondsLeft(
-          remaining <= WARN_BEFORE_MS ? Math.ceil(remaining / 1000) : null,
+          remaining <= warnMs ? Math.ceil(remaining / 1000) : null,
         );
       }
     };
@@ -109,7 +144,7 @@ export default function IdleLockScreen() {
       document.removeEventListener("visibilitychange", check);
       clearInterval(id);
     };
-  }, [isEligible, isLocked, isKiosk, lock]);
+  }, [isEligible, isLocked, isKiosk, idleMinutes, lock]);
 
   // Blokir interaksi dan fokus ke halaman di belakang overlay
   useEffect(() => {
@@ -210,7 +245,7 @@ export default function IdleLockScreen() {
                 Layar terkunci
               </h2>
               <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-slate-500">
-                Tidak ada aktivitas selama {IDLE_TIMEOUT_MS / 60000} menit.
+                Tidak ada aktivitas selama {idleMinutes} menit.
                 Masukkan kata sandi untuk melanjutkan
               </p>
 

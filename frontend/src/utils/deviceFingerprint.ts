@@ -28,3 +28,25 @@ export function getDeviceId(): string {
     return "dev_fallback_" + Math.random().toString(36).substring(2, 10);
   }
 }
+
+/**
+ * Identifier unik perangkat khusus Kiosk Perpustakaan (Device Binding).
+ * Disimpan permanen di localStorage perpus_device_id untuk mengunci terminal absensi.
+ */
+export function getOrCreateDeviceId(): string {
+  try {
+    let deviceId = localStorage.getItem("perpus_device_id");
+    if (!deviceId) {
+      deviceId =
+        "DEV-PERPUS-" +
+        Math.random().toString(36).substring(2, 11).toUpperCase() +
+        "-" +
+        Date.now();
+      localStorage.setItem("perpus_device_id", deviceId);
+    }
+    return deviceId;
+  } catch (_e) {
+    return "DEV-PERPUS-FALLBACK-" + Date.now();
+  }
+}
+

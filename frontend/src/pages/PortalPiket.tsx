@@ -154,7 +154,7 @@ export default function PortalPiket() {
       }
       if (resLibur.status === "fulfilled" && resLibur.value?.success) {
         setLiburStatus(resLibur.value as HolidayStatusResponse);
-        if (!isAdmin && !resLibur.value.is_school_day) {
+        if (!isAdmin && user?.role !== "admin" && !resLibur.value.is_school_day) {
           navigate("/libur", { replace: true });
           return;
         }

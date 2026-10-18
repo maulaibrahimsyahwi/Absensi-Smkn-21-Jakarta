@@ -41,13 +41,16 @@ export default function DashboardPagination({
   const range =
     totalItems === 0
       ? "0 data"
-      : `${startIndex + 1}-${endIndex} dari ${totalItems.toLocaleString("id-ID")}`;
+      : `${startIndex + 1}–${endIndex} dari ${totalItems.toLocaleString("id-ID")}`;
 
   const arrow =
-    "press grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer select-none";
+    "grid h-9 w-9 place-items-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer select-none";
 
   const pager = totalPages > 1 && (
-    <nav aria-label="Navigasi halaman" className="flex items-center gap-1.5 select-none">
+    <nav
+      aria-label="Navigasi halaman"
+      className="flex select-none items-center gap-1.5"
+    >
       <button
         type="button"
         disabled={safeCurrentPage <= 1}
@@ -59,7 +62,7 @@ export default function DashboardPagination({
       </button>
       <span
         aria-live="polite"
-        className="min-w-[3.5rem] sm:min-w-[4.5rem] text-center text-xs font-semibold tabular-nums text-slate-700"
+        className="min-w-[3.5rem] text-center text-xs tabular-nums text-slate-600 sm:min-w-[4.5rem]"
       >
         {safeCurrentPage} / {totalPages}
       </span>
@@ -77,41 +80,45 @@ export default function DashboardPagination({
 
   if (variant === "footer") {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-3">
-        <p className="text-xs text-slate-500 font-medium">{range}</p>
+      <div className="flex w-full min-w-0 max-w-full flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 px-3 py-3 sm:px-4">
+        <p className="text-xs tabular-nums text-slate-500">{range}</p>
         {pager}
       </div>
     );
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2 sm:px-6">
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-semibold text-slate-500">Tampilkan</span>
-        <div role="group" aria-label="Jumlah baris" className="flex gap-1">
-          {PRESETS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              aria-pressed={displayLimit === p}
-              onClick={() => {
-                setDisplayLimit(p);
-                setCurrentPage(1);
-              }}
-              className={`press min-h-9 min-w-9 rounded-lg px-2 text-xs font-bold transition-colors cursor-pointer ${
-                displayLimit === p
-                  ? "bg-blue-600 text-white shadow-xs"
-                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              {p}
-            </button>
-          ))}
+    <div className="flex w-full min-w-0 max-w-full flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 border-b border-slate-200 px-3 py-2.5 sm:px-4">
+      <div className="flex items-center justify-between sm:justify-start gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-slate-500">Tampilkan</span>
+          <div role="group" aria-label="Jumlah baris" className="flex gap-1">
+            {PRESETS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={displayLimit === p}
+                onClick={() => {
+                  setDisplayLimit(p);
+                  setCurrentPage(1);
+                }}
+                className={`min-h-9 min-w-9 rounded-md px-2 text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                  displayLimit === p
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
         </div>
+        <p className="sm:hidden text-xs tabular-nums text-slate-500">{range}</p>
       </div>
-      <div className="ml-auto flex items-center gap-3">
-        <p className="text-xs text-slate-500 font-medium">{range}</p>
-        <div>{pager}</div>
+
+      <div className="flex items-center justify-between sm:justify-end gap-3">
+        <p className="hidden sm:block text-xs tabular-nums text-slate-500">{range}</p>
+        {pager}
       </div>
     </div>
   );

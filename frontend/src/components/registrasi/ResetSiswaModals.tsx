@@ -38,11 +38,11 @@ const META: Record<
       <div className="space-y-3">
         <p>
           Kata sandi untuk <b>{s.nama}</b> ({s.kelas}) akan dikembalikan ke
-          default awal (NIS: <span className="font-mono font-bold">{s.nis}</span>).
+          default awal (<span className="font-mono font-bold">{s.nis}</span>).
         </p>
         <InlineAlert type="warning">
-          NIS bukan rahasia. Siswa akan diwajibkan mengganti kata sandi baru saat
-          pertama kali masuk ke portal.
+          NIS bukan rahasia. Siswa akan diwajibkan mengganti kata sandi baru
+          saat pertama kali masuk ke portal.
         </InlineAlert>
       </div>
     ),
@@ -89,8 +89,8 @@ const META: Record<
           dinonaktifkan (berguna jika siswa kehilangan HP atau ganti perangkat).
         </p>
         <InlineAlert type="warning">
-          Pastikan Anda telah memverifikasi identitas fisik siswa secara langsung
-          sebelum melakukan reset.
+          Pastikan Anda telah memverifikasi identitas fisik siswa secara
+          langsung sebelum melakukan reset.
         </InlineAlert>
       </div>
     ),

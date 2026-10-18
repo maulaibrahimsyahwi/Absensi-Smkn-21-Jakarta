@@ -409,7 +409,7 @@ export default function TabelDaftarSiswa({
                       </div>
 
                       <p className="text-xs text-slate-500 mt-0.5">
-                        NIS: <span className="font-mono">{s.nis}</span> &bull;{" "}
+                        <span className="font-mono">{s.nis}</span> &bull;{" "}
                         {s.kelas} &bull; {s.jenis_kelamin || "Laki-laki"}
                       </p>
 
@@ -451,7 +451,7 @@ export default function TabelDaftarSiswa({
                     <div className="ml-auto">
                       <ActionMenu
                         title={s.nama}
-                        subtitle={`NIS: ${s.nis} • ${s.kelas}`}
+                        subtitle={`${s.nis} • ${s.kelas}`}
                         items={rowActions(s)}
                       />
                     </div>
@@ -594,7 +594,7 @@ export default function TabelDaftarSiswa({
                           </Button>
                           <ActionMenu
                             title={s.nama}
-                            subtitle={`NIS: ${s.nis} • ${s.kelas}`}
+                            subtitle={`${s.nis} • ${s.kelas}`}
                             items={rowActions(s)}
                           />
                         </div>

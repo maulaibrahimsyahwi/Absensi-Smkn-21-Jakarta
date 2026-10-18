@@ -19,6 +19,9 @@ import {
   AlertTriangle,
   Sun,
   Flag,
+  LogOut,
+  RefreshCw,
+  FlaskConical,
 } from "lucide-react";
 import FaceSilhouetteGuide from "../components/FaceSilhouetteGuide";
 import { useAuth } from "../context/AuthContext";
@@ -37,6 +40,7 @@ import Button from "../components/ui/Button";
 import useWakeLock from "../hooks/useWakeLock";
 import { getDeviceId } from "../utils/deviceFingerprint";
 import { enqueueOfflineAttendance } from "../services/offlineQueue";
+import LogoutConfirm from "../components/common/LogoutConfirm";
 
 interface KeperluanOption {
   id: string;
@@ -79,14 +83,16 @@ const KEPERLUAN_OPTIONS: KeperluanOption[] = [
 ];
 
 export default function AbsensiPerpus() {
-  const { user, isSiswa, isPiket, isAdmin } = useAuth();
-  const backTarget = isPiket
-    ? "/portal-piket"
-    : isAdmin
-      ? "/portal-admin"
-      : isSiswa
-        ? "/portal-siswa"
-        : "/";
+  const { user, isSiswa, isPiket, isAdmin, isPerpus } = useAuth();
+  const backTarget = isPerpus
+    ? "/perpus"
+    : isPiket
+      ? "/portal-piket"
+      : isAdmin
+        ? "/portal-admin"
+        : isSiswa
+          ? "/portal-siswa"
+          : "/";
   const webcamRef = useRef<Webcam | null>(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{
@@ -103,8 +109,82 @@ export default function AbsensiPerpus() {
     null,
   );
   const [showSuratPreview, setShowSuratPreview] = useState(false);
-
   const [camError, setCamError] = useState<string | null>(null);
+
+  // State Log Kunjungan Harian Perpustakaan & Logout Kiosk
+  const [showLogSheet, setShowLogSheet] = useState(false);
+  const [todayLogs, setTodayLogs] = useState<any[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+
+  // State Mode Siaga Kiosk (Auto-Standby / Jeda Detik Kamera)
+  const [isStandby, setIsStandby] = useState(isPerpus);
+  const [kioskCountdown, setKioskCountdown] = useState(0);
+
+  useEffect(() => {
+    if (isPerpus) {
+      setIsStandby(true);
+    }
+  }, [isPerpus]);
+
+  // Timer Otomatis Siaga (Jeda Detik Kamera) saat Kiosk Aktif
+  useEffect(() => {
+    if (!isPerpus || isStandby || kioskCountdown <= 0 || loading || showPopup) {
+      if (
+        kioskCountdown === 0 &&
+        !isStandby &&
+        isPerpus &&
+        !loading &&
+        !showPopup
+      ) {
+        setIsStandby(true);
+      }
+      return;
+    }
+    const timer = setTimeout(() => {
+      setKioskCountdown((prev) => prev - 1);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [kioskCountdown, isStandby, isPerpus, loading, showPopup]);
+
+  const startScanSession = () => {
+    setResult(null);
+    setIsStandby(false);
+    setKioskCountdown(60);
+    setCountdown(3);
+    resetLiveness();
+  };
+
+  const stopScanSession = () => {
+    setIsStandby(true);
+    setKioskCountdown(0);
+    setCountdown(0);
+    setResult(null);
+    resetLiveness();
+  };
+
+  const fetchTodayLogs = useCallback(async () => {
+    setLoadingLogs(true);
+    try {
+      const res = await api.get("/rekap/perpus");
+      const list = Array.isArray(res.data) ? res.data : res.data?.items || [];
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const filtered = list.filter(
+        (item: any) => item.waktu && item.waktu.startsWith(todayStr),
+      );
+      setTodayLogs(filtered);
+    } catch (e) {
+      console.error("Gagal memuat log kunjungan perpus:", e);
+    } finally {
+      setLoadingLogs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isPerpus || isAdmin || isPiket) {
+      fetchTodayLogs();
+    }
+  }, [fetchTodayLogs, isPerpus, isAdmin, isPiket]);
 
   useWakeLock();
   const { playSound } = useAudioFeedback();
@@ -126,6 +206,7 @@ export default function AbsensiPerpus() {
   const {
     geoState,
     checkGeofence,
+    simulateLocation,
     isGpsValid,
     isGpsWaiting,
     isGpsBlocked,
@@ -155,6 +236,7 @@ export default function AbsensiPerpus() {
 
   // Liveness Detection Adaptif & Anti-DDoS Polling (~600ms sequential loop via useFaceScanner hook)
   const verifiedTokenRef = useRef<string | null>(null);
+  const isSubmittingRef = useRef<boolean>(false);
   const {
     isFaceDetected,
     eyeState,
@@ -225,10 +307,16 @@ export default function AbsensiPerpus() {
     eOrImage?: React.FormEvent | string,
     keperluanOverride?: string,
   ) => {
-    if (eOrImage && typeof eOrImage === "object" && "preventDefault" in eOrImage) {
+    if (isSubmittingRef.current || loading) return;
+    if (
+      eOrImage &&
+      typeof eOrImage === "object" &&
+      "preventDefault" in eOrImage
+    ) {
       eOrImage.preventDefault();
     }
-    const targetImage = (typeof eOrImage === "string" ? eOrImage : null) || capturedImage;
+    const targetImage =
+      (typeof eOrImage === "string" ? eOrImage : null) || capturedImage;
     if (!targetImage) return;
 
     let finalKeperluan = keperluanOverride || keperluan;
@@ -236,11 +324,15 @@ export default function AbsensiPerpus() {
       finalKeperluan = customKeperluan.trim() || "Keperluan Lainnya";
     }
 
+    isSubmittingRef.current = true;
     setLoading(true);
     setShowPopup(false);
     setResult(null);
 
     try {
+      const tokenToUse = verifiedTokenRef.current || livenessToken;
+      verifiedTokenRef.current = null;
+
       const response = await api.post("/verify_perpus", {
         image: targetImage,
         keperluan: finalKeperluan,
@@ -249,19 +341,24 @@ export default function AbsensiPerpus() {
         accuracy: geoState.accuracy,
         distance: geoState.distanceMeters,
         is_mock: geoState.isMock || false,
-        liveness_token: verifiedTokenRef.current || livenessToken,
+        liveness_token: tokenToUse,
         device_id: getDeviceId(),
         client_timestamp: Date.now(),
       });
       playSound("success");
       setResult({ success: true, message: response.data.message });
-      const resetDelayMs = !isSiswa ? 1600 : 3200;
+      fetchTodayLogs();
+      const resetDelayMs = isPerpus ? 3000 : !isSiswa ? 1600 : 3200;
       setTimeout(() => {
         setResult(null);
         setCustomKeperluan("");
         setKeperluan("Membaca/Belajar");
         setCountdown(0);
         resetLiveness();
+        if (isPerpus) {
+          setIsStandby(true);
+          setKioskCountdown(0);
+        }
       }, resetDelayMs);
     } catch (err: any) {
       playSound("error");
@@ -274,7 +371,7 @@ export default function AbsensiPerpus() {
           latitude: geoState.latitude,
           longitude: geoState.longitude,
           accuracy: geoState.accuracy,
-          expected_siswa_id: isSiswa ? user?.id ?? null : null,
+          expected_siswa_id: isSiswa ? (user?.id ?? null) : null,
           device_id: getDeviceId(),
           tipe: "perpustakaan",
           keperluan: finalKeperluan,
@@ -293,11 +390,15 @@ export default function AbsensiPerpus() {
           message:
             "Jaringan Terputus: Bukti foto kunjungan perpustakaan tersimpan di Buffer Darurat. Akan otomatis disinkronkan saat online.",
         });
-        const resetDelayMs = !isSiswa ? 1600 : 3200;
+        const resetDelayMs = isPerpus ? 3000 : !isSiswa ? 1600 : 3200;
         setTimeout(() => {
           setResult(null);
           setCountdown(0);
           resetLiveness();
+          if (isPerpus) {
+            setIsStandby(true);
+            setKioskCountdown(0);
+          }
         }, resetDelayMs);
         return;
       }
@@ -307,15 +408,20 @@ export default function AbsensiPerpus() {
           err.response?.data?.message ||
           "Wajah tidak cocok atau terjadi kesalahan server. Mencoba kembali...",
       });
-      const resetDelayMs = !isSiswa ? 1600 : 3000;
+      const resetDelayMs = isPerpus ? 3000 : !isSiswa ? 1600 : 3000;
       setTimeout(() => {
         setResult(null);
         setCountdown(0);
         resetLiveness();
+        if (isPerpus && kioskCountdown <= 1) {
+          setIsStandby(true);
+          setKioskCountdown(0);
+        }
       }, resetDelayMs);
     } finally {
       setLoading(false);
       setCapturedImage(null);
+      isSubmittingRef.current = false;
     }
   };
 
@@ -436,6 +542,32 @@ export default function AbsensiPerpus() {
             </Link>
           </div>
         </div>
+      ) : isStandby && isPerpus ? (
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 flex flex-col items-center justify-center p-6 text-center z-10 select-none">
+          <div className="max-w-md sm:max-w-lg w-full bg-slate-800/80 backdrop-blur-md rounded-3xl p-6 sm:p-10 shadow-2xl border border-slate-700/80 flex flex-col items-center animate-in fade-in zoom-in-95 duration-200">
+            <div className="w-20 h-20 rounded-3xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center justify-center mb-5 shadow-inner ring-8 ring-emerald-500/5">
+              <BookOpen className="w-10 h-10" />
+            </div>
+            <h1 className="text-xl sm:text-2xl font-black text-white mb-1.5 tracking-tight">
+              Absensi Perpustakaan
+            </h1>
+            <p className="text-emerald-400 text-xs sm:text-sm font-bold mb-4">
+              SMK Negeri 21 Jakarta
+            </p>
+            <p className="text-slate-300 text-xs sm:text-sm max-w-sm mb-7 leading-relaxed">
+              Silakan tekan tombol di bawah untuk mengaktifkan kamera dan
+              memindai wajah Anda.
+            </p>
+            <button
+              type="button"
+              onClick={startScanSession}
+              className="w-full sm:w-auto px-8 py-4 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 rounded-2xl font-extrabold text-base sm:text-lg text-white shadow-xl shadow-emerald-600/30 hover:shadow-emerald-600/50 transition-all active:scale-95 flex items-center justify-center gap-3 cursor-pointer"
+            >
+              <Camera className="w-6 h-6" />
+              <span>Mulai Absen Perpustakaan</span>
+            </button>
+          </div>
+        </div>
       ) : (
         <>
           {/* 1. Kamera Fullscreen Memenuhi Layar (720p Mirrored) */}
@@ -479,44 +611,105 @@ export default function AbsensiPerpus() {
 
       {/* 4. Top Floating Bar (WCAG 2.1 SC 2.5.5 >= 48x48px Touch Targets) */}
       <div className="absolute top-3 sm:top-4 inset-x-3 sm:inset-x-6 flex items-center justify-between z-20 pointer-events-auto">
-        <Link
-          to={backTarget}
-          title="Kembali ke Beranda"
-          aria-label="Kembali ke Beranda"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[48px] min-w-[48px] rounded-xl sm:rounded-2xl text-white bg-black/60 hover:bg-black/80 border border-white/20 backdrop-blur-md transition-all shadow-md group active:scale-95 text-xs sm:text-sm font-bold"
-        >
-          <ArrowLeft
-            className="w-5 h-5 transition-transform group-hover:-translate-x-0.5"
-            strokeWidth={2.5}
-          />
-          <span className="hidden sm:inline">Kembali</span>
-        </Link>
+        {isPerpus ? (
+          <div className="flex items-center gap-2">
+            {!isStandby && (
+              <div className="flex items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[48px] rounded-xl bg-red-600/90 text-white font-bold text-xs shadow-md animate-pulse">
+                  <span>{kioskCountdown}s</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={stopScanSession}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[48px] rounded-xl bg-black/60 hover:bg-black/80 border border-white/20 text-white text-xs font-semibold backdrop-blur-md transition cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Kembali </span>
+                </button>
+              </div>
+            )}
 
-        {/* GPS Geofence Pill */}
-        {geoState.loading ? (
-          <div className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-semibold">
-            <Loader2 className="w-4 h-4 animate-spin text-emerald-500" />
-            <span className="hidden sm:inline">GPS:</span> Cek Radius...
-          </div>
-        ) : geoState.isWithinRadius ? (
-          <div className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] rounded-xl bg-emerald-950/80 backdrop-blur-md border border-emerald-400/50 text-emerald-200 text-xs font-semibold">
-            <MapPin className="w-4 h-4 text-emerald-500" />
-            <span className="hidden sm:inline">Area SMKN 21:</span>{" "}
-            <span>{Math.round(geoState.distanceMeters || 0)}m</span>
+            <button
+              type="button"
+              onClick={() => {
+                fetchTodayLogs();
+                setShowLogSheet(true);
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[48px] rounded-xl sm:rounded-2xl text-white bg-emerald-600/80 hover:bg-emerald-600 border border-emerald-400/50 backdrop-blur-md transition-all shadow-md active:scale-95 text-xs font-bold cursor-pointer"
+            >
+              <FileText className="w-4 h-4 text-white" />
+              <span>Log Kunjungan ({todayLogs.length})</span>
+            </button>
           </div>
         ) : (
-          <div className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] rounded-xl bg-rose-950/80 backdrop-blur-md border border-rose-400/50 text-rose-200 text-xs font-semibold">
-            <MapPin className="w-4 h-4 text-rose-400" />
-            <span className="hidden sm:inline">Luar Radius:</span>{" "}
-            <span>{formatDistance(geoState.distanceMeters)}</span>
+          <div className="flex items-center gap-2">
+            <Link
+              to={backTarget}
+              title="Kembali ke Beranda"
+              aria-label="Kembali ke Beranda"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[48px] min-w-[48px] rounded-xl sm:rounded-2xl text-white bg-black/60 hover:bg-black/80 border border-white/20 backdrop-blur-md transition-all shadow-md group active:scale-95 text-xs sm:text-sm font-bold"
+            >
+              <ArrowLeft
+                className="w-5 h-5 transition-transform group-hover:-translate-x-0.5"
+                strokeWidth={2.5}
+              />
+              <span className="hidden sm:inline">Kembali</span>
+            </Link>
+            {(isAdmin || isPiket) && (
+              <button
+                type="button"
+                onClick={() => {
+                  fetchTodayLogs();
+                  setShowLogSheet(true);
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[48px] rounded-xl sm:rounded-2xl text-white bg-black/60 hover:bg-black/80 border border-white/20 backdrop-blur-md transition-all shadow-md text-xs font-bold cursor-pointer"
+              >
+                <FileText className="w-4 h-4 text-emerald-400" />
+                <span className="hidden sm:inline">
+                  Log ({todayLogs.length})
+                </span>
+              </button>
+            )}
           </div>
         )}
 
-        <div className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[48px] rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-semibold shadow-lg">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span className="font-bold text-xs sm:text-sm text-emerald-300">
-            {currentTime || "00:00:00 WIB"}
-          </span>
+        <div className="flex items-center gap-2">
+          {/* GPS Geofence Pill */}
+          {geoState.loading ? (
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-semibold">
+              <Loader2 className="w-4 h-4 animate-spin text-emerald-500" />
+              <span className="hidden sm:inline">GPS:</span> Cek Radius...
+            </div>
+          ) : geoState.isWithinRadius ? (
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] rounded-xl bg-emerald-950/80 backdrop-blur-md border border-emerald-400/50 text-emerald-200 text-xs font-semibold">
+              <MapPin className="w-4 h-4 text-emerald-500" />
+              <span>{Math.round(geoState.distanceMeters || 0)}m</span>
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] rounded-xl bg-rose-950/80 backdrop-blur-md border border-rose-400/50 text-rose-200 text-xs font-semibold">
+              <MapPin className="w-4 h-4 text-rose-400" />
+              <span className="hidden sm:inline">Luar Radius:</span>{" "}
+              <span>{formatDistance(geoState.distanceMeters)}</span>
+            </div>
+          )}
+
+          <div className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[48px] rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-semibold shadow-lg">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span className="font-bold text-xs sm:text-sm text-emerald-300">
+              {currentTime || "00:00:00 WIB"}
+            </span>
+          </div>
+
+          {isPerpus && (
+            <button
+              type="button"
+              onClick={() => setConfirmLogout(true)}
+              title="Keluar dari Kiosk Perpustakaan"
+              className="inline-flex items-center justify-center min-h-[48px] min-w-[48px] rounded-xl bg-black/60 hover:bg-rose-950/80 border border-white/20 hover:border-rose-400/50 text-white hover:text-rose-300 backdrop-blur-md transition shadow-lg cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -592,6 +785,23 @@ export default function AbsensiPerpus() {
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
             <span>Mencari Sinyal Lokasi Sekolah...</span>
           </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => simulateLocation(true)}
+              className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 active:bg-purple-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-purple-600/30 cursor-pointer border border-purple-400/40"
+            >
+              <FlaskConical className="w-4 h-4" />
+              <span>Simulasi Lokasi SMKN 21 (Dev)</span>
+            </button>
+            <Link
+              to={backTarget}
+              className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-xs sm:text-sm transition-all border border-white/10"
+            >
+              Kembali
+            </Link>
+          </div>
         </div>
       )}
 
@@ -629,6 +839,15 @@ export default function AbsensiPerpus() {
               className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-emerald-500/25 cursor-pointer"
             >
               <span>Cek Ulang Lokasi</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => simulateLocation(true)}
+              className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 active:bg-purple-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-purple-600/30 cursor-pointer border border-purple-400/40"
+            >
+              <FlaskConical className="w-4 h-4" />
+              <span>Simulasi Lokasi SMKN 21 (Dev)</span>
             </button>
 
             <Link
@@ -678,32 +897,6 @@ export default function AbsensiPerpus() {
             );
           })}
         </div>
-
-        {/* Floating Action Button untuk Pindai Manual jika dibutuhkan */}
-        <button
-          onClick={() => {
-            if (!isReadyForCapture) return;
-            setResult(null);
-            captureFace();
-          }}
-          disabled={loading || showPopup || !isGpsValid || !isReadyForCapture}
-          className="px-6 py-2.5 min-h-[48px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 font-bold text-white transition-all flex items-center gap-2.5 shadow-2xl shadow-emerald-500/40 active:scale-95 disabled:opacity-50 backdrop-blur-md border border-white/20 text-xs sm:text-sm cursor-pointer disabled:cursor-not-allowed"
-        >
-          <Camera className="w-5 h-5 flex-shrink-0" />
-          <span>
-            {isGpsWaiting
-              ? "Menunggu GPS..."
-              : !isGpsValid
-                ? "Di Luar Lingkungan SMKN 21"
-                : !isFaceDetected
-                  ? "Posisikan Wajah"
-                  : !isLiveVerified
-                    ? isOfflineFallback
-                      ? "Ambil Foto (Offline)"
-                      : "Kedipkan Mata untuk Absen"
-                    : "Pindai Langsung"}
-          </span>
-        </button>
       </div>
 
       {/* 9. Sheet: Pilih / Tulis Keperluan Kunjungan */}
@@ -823,6 +1016,101 @@ export default function AbsensiPerpus() {
           </SheetFooter>
         </form>
       </Sheet>
+
+      {/* Sheet Log Kunjungan Hari Ini */}
+      <Sheet
+        isOpen={showLogSheet}
+        onClose={() => setShowLogSheet(false)}
+        size="md"
+      >
+        <SheetHeader
+          title="Log Kunjungan Hari Ini"
+          subtitle={`${todayLogs.length} siswa telah melakukan absensi perpustakaan hari ini`}
+          onClose={() => setShowLogSheet(false)}
+        />
+        <SheetBody className="space-y-3">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              Daftar Kunjungan ({todayLogs.length})
+            </span>
+            <button
+              type="button"
+              onClick={fetchTodayLogs}
+              disabled={loadingLogs}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:text-emerald-700 disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loadingLogs ? "animate-spin" : ""}`}
+              />
+              <span>refresh</span>
+            </button>
+          </div>
+
+          {loadingLogs ? (
+            <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
+              <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+              <p className="text-xs">Memuat data kunjungan...</p>
+            </div>
+          ) : todayLogs.length === 0 ? (
+            <div className="py-12 text-center text-slate-400">
+              <BookOpen className="w-10 h-10 mx-auto mb-2 text-slate-300 stroke-1" />
+              <p className="text-sm font-medium text-slate-600">
+                Belum ada kunjungan hari ini
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Siswa yang melakukan scan wajah akan otomatis tercatat di sini
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+              {todayLogs.map((log: any) => (
+                <div
+                  key={log.id}
+                  className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-white hover:border-emerald-300 transition-colors flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                        {log.nama}
+                      </p>
+                      <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-200 text-slate-700">
+                        {log.kelas}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 mt-1 text-[11px] text-slate-500">
+                      <span> {log.nis}</span>
+                      <span className="text-emerald-700 font-medium">
+                        {log.keperluan}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="px-2 py-1 text-[11px] font-semibold rounded-lg bg-emerald-100/70 text-emerald-800">
+                      {log.waktu?.slice(11, 16) || "-"} WIB
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </SheetBody>
+        <SheetFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setShowLogSheet(false)}
+            className="w-full"
+          >
+            Tutup
+          </Button>
+        </SheetFooter>
+      </Sheet>
+
+      {/* Konfirmasi Logout untuk Kiosk Perpus */}
+      <LogoutConfirm
+        isOpen={confirmLogout}
+        onClose={() => setConfirmLogout(false)}
+      />
     </div>
   );
 }

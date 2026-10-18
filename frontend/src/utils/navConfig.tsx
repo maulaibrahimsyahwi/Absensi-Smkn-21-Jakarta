@@ -99,6 +99,20 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
     ];
   }
 
+  if (role === "perpus") {
+    return [
+      {
+        to: "/perpus",
+        label: "Scan Perpustakaan",
+        shortLabel: "Scan Perpus",
+        desc: "Terminal pemindai wajah kunjungan perpustakaan",
+        icon: (p) => <BookOpen className={p?.className || "w-5 h-5"} />,
+        isPrimary: true,
+        color: "blue",
+      },
+    ];
+  }
+
   if (role === "piket") {
     return [
       {

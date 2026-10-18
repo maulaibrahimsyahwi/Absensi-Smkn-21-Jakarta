@@ -1,16 +1,19 @@
-import React, { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  FileText,
-  FileSpreadsheet,
-  Loader2,
-  Building2,
   AlertCircle,
-  X,
+  Building2,
+  CheckCircle2,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  Pencil,
+  RefreshCw,
 } from "lucide-react";
-import * as XLSX from "xlsx";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import api from "../../services/api";
+import Sheet, { SheetBody, SheetFooter, SheetHeader } from "../ui/Sheet";
+import Button from "../ui/Button";
+import CustomDropdown from "../CustomDropdown";
+import { SCHOOL_PROFILE } from "../../constants/schoolProfile";
 
 interface SudinRekapPerKelas {
   kelas: string;
@@ -55,295 +58,277 @@ interface SudinResponse {
   message?: string;
 }
 
+interface Penandatangan {
+  kepalaSekolah: string;
+  nip: string;
+  petugas: string;
+}
+
 interface ModalExportLaporanSudinProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
 const BULAN_OPTIONS = [
-  { val: 1, label: "Januari" },
-  { val: 2, label: "Februari" },
-  { val: 3, label: "Maret" },
-  { val: 4, label: "April" },
-  { val: 5, label: "Mei" },
-  { val: 6, label: "Juni" },
-  { val: 7, label: "Juli" },
-  { val: 8, label: "Agustus" },
-  { val: 9, label: "September" },
-  { val: 10, label: "Oktober" },
-  { val: 11, label: "November" },
-  { val: 12, label: "Desember" },
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
 ];
 
-export default function ModalExportLaporanSudin({
-  isOpen,
-  onClose,
-}: ModalExportLaporanSudinProps) {
-  const currentMonth = new Date().getMonth() + 1;
-  const currentYear = new Date().getFullYear();
+const DEFAULT_PENANDATANGAN: Penandatangan = {
+  kepalaSekolah: SCHOOL_PROFILE.kepsek.nama,
+  nip: SCHOOL_PROFILE.kepsek.nipFormatted || "19670331 199003 2 002",
+  petugas: "Pengelola Presensi SMKN 21",
+};
 
-  const [bulan, setBulan] = useState(currentMonth);
-  const [tahun, setTahun] = useState(currentYear);
-  const [hariEfektif, setHariEfektif] = useState(22);
-  const [kepalaSekolah, setKepalaSekolah] = useState(
-    "Tuti Masrihani, S.Pd, M.M",
-  );
-  const [nipKepalaSekolah, setNipKepalaSekolah] = useState(
-    "19680512 199403 1 005",
-  );
-  const [namaPetugas, setNamaPetugas] = useState("Pengelola Presensi SMKN 21");
+const STORAGE_KEY = "sudin_penandatangan";
 
-  const [data, setData] = useState<SudinResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
-  const [exporting, setExporting] = useState(false);
+function loadPenandatangan(): Penandatangan {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<Penandatangan>;
+      // Deteksi dan bersihkan cache lama jika berisi NIP usang
+      const cleanNip = (p.nip || "").replace(/\D/g, "");
+      const isLegacyNip =
+        cleanNip === "196904151994121002" ||
+        cleanNip === "196803151993031004" ||
+        !cleanNip;
 
-  const fetchData = async () => {
-    setLoading(true);
-    setErrorMsg("");
-    try {
-      const res = await api.get<SudinResponse>("/rekap/laporan_sudin", {
-        params: {
-          bulan,
-          tahun,
-          hari_efektif: hariEfektif,
-        },
-      });
-      if (res.data?.success) {
-        setData(res.data);
-      } else {
-        setErrorMsg(res.data?.message || "Gagal memuat rekap bulanan Sudin.");
-      }
-    } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message || "Terjadi kesalahan saat memuat data laporan Sudin.";
-      setErrorMsg(msg);
-    } finally {
-      setLoading(false);
+      return {
+        kepalaSekolah: p.kepalaSekolah || DEFAULT_PENANDATANGAN.kepalaSekolah,
+        nip: isLegacyNip ? DEFAULT_PENANDATANGAN.nip : p.nip || DEFAULT_PENANDATANGAN.nip,
+        petugas: p.petugas || DEFAULT_PENANDATANGAN.petugas,
+      };
     }
-  };
+  } catch {
+    /* penyimpanan tidak tersedia: pakai nilai bawaan */
+  }
+  return DEFAULT_PENANDATANGAN;
+}
 
+function savePenandatangan(p: Penandatangan) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(p));
+  } catch {
+    /* abaikan */
+  }
+}
+
+function useDebounced<T>(value: T, delayMs: number): T {
+  const [v, setV] = useState(value);
   useEffect(() => {
-    if (isOpen) {
-      fetchData();
-    }
-  }, [isOpen, bulan, tahun, hariEfektif]);
+    const t = window.setTimeout(() => setV(value), delayMs);
+    return () => window.clearTimeout(t);
+  }, [value, delayMs]);
+  return v;
+}
 
-  if (!isOpen) return null;
+const tanggalCetak = () =>
+  `Jakarta, ${new Date().toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  })}`;
 
-  const handleExportExcel = () => {
-    if (!data?.rekap_per_kelas) return;
-    setExporting(true);
-    try {
-      const meta = data.meta;
-      const rekap = data.rekap_per_kelas;
-      const summary = data.ringkasan_sekolah;
+const pct = (v: number | string) => `${v}%`;
+const pctNumber = (v: number | string) =>
+  Math.max(0, Math.min(100, Number(v) || 0));
 
-      const aoaData: (string | number)[][] = [
-        [meta.pemerintah],
-        [meta.dinas],
-        [meta.sudin],
-        [meta.sekolah],
-        [`NPSN: ${meta.npsn} | Alamat: ${meta.alamat}`],
-        [],
-        ["LAPORAN REKAPITULASI KEHADIRAN PESERTA DIDIK BULANAN"],
-        [
-          `Periode: Bulan ${meta.nama_bulan} ${meta.tahun} | Hari Efektif Belajar (HEB): ${meta.hari_efektif} Hari`,
-        ],
-        [],
-        [
-          "No",
-          "Kelas / Konsentrasi Keahlian",
-          "Jumlah Siswa",
-          "Hari Efektif",
-          "Hadir (H)",
-          "Sakit (S)",
-          "Izin (I)",
-          "Alpa (A)",
-          "Total Absen (S+I+A)",
-          "Persentase Kehadiran (%)",
-        ],
-      ];
+/* ------------------------------------------------------------------ ekspor */
 
-      rekap.forEach((item, idx) => {
-        aoaData.push([
-          idx + 1,
-          item.kelas,
-          item.total_siswa,
-          item.hari_efektif,
-          item.hadir,
-          item.sakit,
-          item.izin,
-          item.alpa,
-          item.total_absen,
-          `${item.persentase_kehadiran}%`,
-        ]);
-      });
+async function exportExcel(data: SudinResponse, sig: Penandatangan) {
+  const XLSX = await import("xlsx");
+  const { meta, rekap_per_kelas: rekap, ringkasan_sekolah: summary } = data;
 
-      // Total Row
-      aoaData.push([
-        "",
-        "TOTAL / RATA-RATA KESELURUHAN",
-        summary.total_siswa,
-        meta.hari_efektif,
-        summary.total_hadir,
-        summary.total_sakit,
-        summary.total_izin,
-        summary.total_alpa,
-        summary.total_absen,
-        `${summary.persentase_kehadiran}%`,
-      ]);
+  const aoaData: (string | number)[][] = [
+    [meta.pemerintah],
+    [meta.dinas],
+    [meta.sudin],
+    [meta.sekolah],
+    [`NPSN: ${meta.npsn} | Alamat: ${meta.alamat}`],
+    [],
+    ["LAPORAN REKAPITULASI KEHADIRAN PESERTA DIDIK BULANAN"],
+    [
+      `Periode: Bulan ${meta.nama_bulan} ${meta.tahun} | Hari Efektif Belajar (HEB): ${meta.hari_efektif} Hari`,
+    ],
+    [],
+    [
+      "No",
+      "Kelas / Konsentrasi Keahlian",
+      "Jumlah Siswa",
+      "Hari Efektif",
+      "Hadir (H)",
+      "Sakit (S)",
+      "Izin (I)",
+      "Alpa (A)",
+      "Total Absen (S+I+A)",
+      "Persentase Kehadiran (%)",
+    ],
+  ];
 
-      // Signatures
-      aoaData.push([]);
-      aoaData.push([]);
-      aoaData.push([
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        `Jakarta, ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}`,
-      ]);
-      aoaData.push([
-        "",
-        "Mengetahui,",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "Petugas Pengelola Presensi,",
-      ]);
-      aoaData.push([
-        "",
-        "Kepala SMK Negeri 21 Jakarta",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-      ]);
-      aoaData.push([]);
-      aoaData.push([]);
-      aoaData.push([]);
-      aoaData.push(["", kepalaSekolah, "", "", "", "", "", namaPetugas]);
-      aoaData.push([
-        "",
-        `NIP. ${nipKepalaSekolah}`,
-        "",
-        "",
-        "",
-        "",
-        "",
-        "SMK Negeri 21 Jakarta",
-      ]);
+  rekap.forEach((item, idx) => {
+    aoaData.push([
+      idx + 1,
+      item.kelas,
+      item.total_siswa,
+      item.hari_efektif,
+      item.hadir,
+      item.sakit,
+      item.izin,
+      item.alpa,
+      item.total_absen,
+      pct(item.persentase_kehadiran),
+    ]);
+  });
 
-      const ws = XLSX.utils.aoa_to_sheet(aoaData);
-      ws["!cols"] = [
-        { wch: 6 },
-        { wch: 30 },
-        { wch: 14 },
-        { wch: 14 },
-        { wch: 12 },
-        { wch: 10 },
-        { wch: 10 },
-        { wch: 10 },
-        { wch: 20 },
-        { wch: 24 },
-      ];
+  aoaData.push([
+    "",
+    "TOTAL / RATA-RATA KESELURUHAN",
+    summary.total_siswa,
+    meta.hari_efektif,
+    summary.total_hadir,
+    summary.total_sakit,
+    summary.total_izin,
+    summary.total_alpa,
+    summary.total_absen,
+    pct(summary.persentase_kehadiran),
+  ]);
 
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(
-        wb,
-        ws,
-        `Sudin_${meta.nama_bulan}_${meta.tahun}`,
-      );
-      XLSX.writeFile(
-        wb,
-        `Laporan_Bulanan_Sudin_Disdik_${meta.nama_bulan}_${meta.tahun}_SMKN21.xlsx`,
-      );
-    } catch (err: unknown) {
-      console.error("Gagal mengekspor Excel:", err);
-      const msg = err instanceof Error ? err.message : String(err);
-      alert("Gagal membuat berkas Excel: " + msg);
-    } finally {
-      setExporting(false);
-    }
-  };
+  aoaData.push([], []);
+  aoaData.push(["", "", "", "", "", "", "", tanggalCetak()]);
+  aoaData.push([
+    "",
+    "Mengetahui,",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "Petugas Pengelola Presensi,",
+  ]);
+  aoaData.push(["", "Kepala SMK Negeri 21 Jakarta", "", "", "", "", "", ""]);
+  aoaData.push([], [], []);
+  aoaData.push(["", sig.kepalaSekolah, "", "", "", "", "", sig.petugas]);
+  aoaData.push([
+    "",
+    `NIP. ${sig.nip}`,
+    "",
+    "",
+    "",
+    "",
+    "",
+    "SMK Negeri 21 Jakarta",
+  ]);
 
-  const handleExportPDF = () => {
-    if (!data?.rekap_per_kelas) return;
-    setExporting(true);
-    try {
-      const meta = data.meta;
-      const rekap = data.rekap_per_kelas;
-      const summary = data.ringkasan_sekolah;
+  const ws = XLSX.utils.aoa_to_sheet(aoaData);
+  ws["!cols"] = [6, 30, 14, 14, 12, 10, 10, 10, 20, 24].map((wch) => ({ wch }));
 
-      const doc = new jsPDF({
-        orientation: "landscape",
-        unit: "mm",
-        format: "a4",
-      });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    wb,
+    ws,
+    `Sudin_${meta.nama_bulan}_${meta.tahun}`,
+  );
+  XLSX.writeFile(
+    wb,
+    `Laporan_Bulanan_Sudin_Disdik_${meta.nama_bulan}_${meta.tahun}_SMKN21.xlsx`,
+  );
+}
 
-      const pageWidth = doc.internal.pageSize.getWidth();
+async function exportPdf(data: SudinResponse, sig: Penandatangan) {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+  const { meta, rekap_per_kelas: rekap, ringkasan_sekolah: summary } = data;
 
-      // Kop Surat Resmi Pemprov DKI & Sudin Disdik
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.setTextColor(20, 20, 20);
-      doc.text(meta.pemerintah, pageWidth / 2, 13, { align: "center" });
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
 
-      doc.setFontSize(13);
-      doc.text(meta.dinas, pageWidth / 2, 18, { align: "center" });
+  // Kop surat
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(20, 20, 20);
+  doc.text(meta.pemerintah, pageWidth / 2, 13, { align: "center" });
+  doc.setFontSize(13);
+  doc.text(meta.dinas, pageWidth / 2, 18, { align: "center" });
+  doc.setFontSize(11);
+  doc.text(meta.sudin, pageWidth / 2, 23, { align: "center" });
+  doc.setFontSize(14);
+  doc.text(meta.sekolah, pageWidth / 2, 28, { align: "center" });
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(80, 80, 80);
+  doc.text(`NPSN: ${meta.npsn} | ${meta.alamat}`, pageWidth / 2, 33, {
+    align: "center",
+  });
 
-      doc.setFontSize(11);
-      doc.text(meta.sudin, pageWidth / 2, 23, { align: "center" });
+  doc.setLineWidth(0.8);
+  doc.setDrawColor(20, 20, 20);
+  doc.line(14, 36, pageWidth - 14, 36);
+  doc.setLineWidth(0.2);
+  doc.line(14, 37.2, pageWidth - 14, 37.2);
 
-      doc.setFontSize(14);
-      doc.text(meta.sekolah, pageWidth / 2, 28, { align: "center" });
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(20, 20, 20);
+  doc.text(
+    "LAPORAN BULANAN REKAPITULASI KEHADIRAN PESERTA DIDIK",
+    pageWidth / 2,
+    44,
+    {
+      align: "center",
+    },
+  );
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(60, 60, 60);
+  doc.text(
+    `Periode: Bulan ${meta.nama_bulan} ${meta.tahun}  |  Hari Efektif Belajar (HEB): ${meta.hari_efektif} Hari`,
+    pageWidth / 2,
+    49,
+    { align: "center" },
+  );
 
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      doc.setTextColor(80, 80, 80);
-      doc.text(`NPSN: ${meta.npsn} | ${meta.alamat}`, pageWidth / 2, 33, {
-        align: "center",
-      });
+  const tableRows: (string | number)[][] = rekap.map((item, idx) => [
+    idx + 1,
+    item.kelas,
+    item.total_siswa,
+    item.hari_efektif,
+    item.hadir,
+    item.sakit,
+    item.izin,
+    item.alpa,
+    item.total_absen,
+    pct(item.persentase_kehadiran),
+  ]);
+  tableRows.push([
+    "",
+    "TOTAL / RATA-RATA",
+    summary.total_siswa,
+    meta.hari_efektif,
+    summary.total_hadir,
+    summary.total_sakit,
+    summary.total_izin,
+    summary.total_alpa,
+    summary.total_absen,
+    pct(summary.persentase_kehadiran),
+  ]);
 
-      // Garis Ganda Pemisah Kop
-      doc.setLineWidth(0.8);
-      doc.setDrawColor(20, 20, 20);
-      doc.line(14, 36, pageWidth - 14, 36);
-      doc.setLineWidth(0.2);
-      doc.line(14, 37.2, pageWidth - 14, 37.2);
-
-      // Judul Laporan
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.setTextColor(20, 20, 20);
-      doc.text(
-        "LAPORAN BULANAN REKAPITULASI KEHADIRAN PESERTA DIDIK",
-        pageWidth / 2,
-        44,
-        { align: "center" },
-      );
-
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9.5);
-      doc.setTextColor(60, 60, 60);
-      doc.text(
-        `Periode: Bulan ${meta.nama_bulan} ${meta.tahun}  |  Hari Efektif Belajar (HEB): ${meta.hari_efektif} Hari`,
-        pageWidth / 2,
-        49,
-        { align: "center" },
-      );
-
-      // Table headers & rows
-      const tableHeaders = [
+  autoTable(doc, {
+    startY: 53,
+    head: [
+      [
         "No",
         "Kelas / Konsentrasi Keahlian",
         "Siswa",
@@ -354,373 +339,630 @@ export default function ModalExportLaporanSudin({
         "Alpa (A)",
         "Total Absen",
         "% Hadir",
-      ];
+      ],
+    ],
+    body: tableRows,
+    theme: "grid",
+    headStyles: {
+      fillColor: [30, 58, 138],
+      textColor: [255, 255, 255],
+      fontStyle: "bold",
+      fontSize: 8.5,
+      halign: "center",
+      valign: "middle",
+      cellPadding: 2.5,
+    },
+    styles: { fontSize: 8, cellPadding: 2, valign: "middle" },
+    columnStyles: {
+      0: { halign: "center", cellWidth: 10 },
+      1: { halign: "left", fontStyle: "bold" },
+      2: { halign: "center", cellWidth: 16 },
+      3: { halign: "center", cellWidth: 14 },
+      4: { halign: "center", cellWidth: 20 },
+      5: { halign: "center", cellWidth: 18 },
+      6: { halign: "center", cellWidth: 18 },
+      7: { halign: "center", cellWidth: 18 },
+      8: { halign: "center", cellWidth: 22 },
+      9: { halign: "center", fontStyle: "bold", cellWidth: 22 },
+    },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    margin: { left: 14, right: 14, bottom: 45 },
+  });
 
-      const tableRows: (string | number)[][] = rekap.map((item, idx) => [
-        idx + 1,
-        item.kelas,
-        item.total_siswa,
-        item.hari_efektif,
-        item.hadir,
-        item.sakit,
-        item.izin,
-        item.alpa,
-        item.total_absen,
-        `${item.persentase_kehadiran}%`,
-      ]);
+  const lastY =
+    (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable
+      ?.finalY ?? 53;
+  const finalY = lastY + 8;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const needsNewPage = finalY > pageHeight - 35;
+  const signY = needsNewPage ? 15 : finalY;
+  if (needsNewPage) doc.addPage();
 
-      // Baris Total
-      tableRows.push([
-        "",
-        "TOTAL / RATA-RATA",
-        summary.total_siswa,
-        meta.hari_efektif,
-        summary.total_hadir,
-        summary.total_sakit,
-        summary.total_izin,
-        summary.total_alpa,
-        summary.total_absen,
-        `${summary.persentase_kehadiran}%`,
-      ]);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(30, 30, 30);
 
-      autoTable(doc, {
-        startY: 53,
-        head: [tableHeaders],
-        body: tableRows,
-        theme: "grid",
-        headStyles: {
-          fillColor: [30, 58, 138], // Navy Blue Sudin
-          textColor: [255, 255, 255],
-          fontStyle: "bold",
-          fontSize: 8.5,
-          halign: "center",
-          valign: "middle",
-          cellPadding: 2.5,
-        },
-        styles: {
-          fontSize: 8,
-          cellPadding: 2,
-          valign: "middle",
-        },
-        columnStyles: {
-          0: { halign: "center", cellWidth: 10 },
-          1: { halign: "left", fontStyle: "bold" },
-          2: { halign: "center", cellWidth: 16 },
-          3: { halign: "center", cellWidth: 14 },
-          4: { halign: "center", cellWidth: 20 },
-          5: { halign: "center", cellWidth: 18 },
-          6: { halign: "center", cellWidth: 18 },
-          7: { halign: "center", cellWidth: 18 },
-          8: { halign: "center", cellWidth: 22 },
-          9: { halign: "center", fontStyle: "bold", cellWidth: 22 },
-        },
-        alternateRowStyles: {
-          fillColor: [248, 250, 252],
-        },
-        margin: { left: 14, right: 14, bottom: 45 },
+  doc.text("Mengetahui,", 25, signY);
+  doc.text("Kepala SMK Negeri 21 Jakarta", 25, signY + 4.5);
+  doc.setFont("helvetica", "bold");
+  doc.text(sig.kepalaSekolah, 25, signY + 22);
+  doc.setFont("helvetica", "normal");
+  doc.text(`NIP. ${sig.nip}`, 25, signY + 26);
+
+  doc.text(tanggalCetak(), pageWidth - 80, signY);
+  doc.text("Pengelola Sistem Presensi,", pageWidth - 80, signY + 4.5);
+  doc.setFont("helvetica", "bold");
+  doc.text(sig.petugas, pageWidth - 80, signY + 22);
+  doc.setFont("helvetica", "normal");
+  doc.text("SMK Negeri 21 Jakarta", pageWidth - 80, signY + 26);
+
+  doc.save(
+    `Laporan_Bulanan_Sudin_Disdik_${meta.nama_bulan}_${meta.tahun}_SMKN21.pdf`,
+  );
+}
+
+/* --------------------------------------------------------------- komponen */
+
+const fieldClass =
+  "w-full min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500";
+
+export default function ModalExportLaporanSudin({
+  isOpen,
+  onClose,
+}: ModalExportLaporanSudinProps) {
+  const now = new Date();
+  const currentYear = now.getFullYear();
+
+  const [bulan, setBulan] = useState(now.getMonth() + 1);
+  const [tahun, setTahun] = useState(currentYear);
+  const [hariInput, setHariInput] = useState("22");
+  const [sig, setSig] = useState<Penandatangan>(loadPenandatangan);
+  const [editSig, setEditSig] = useState(false);
+
+  const [data, setData] = useState<SudinResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [exporting, setExporting] = useState<"xlsx" | "pdf" | null>(null);
+  const [exportMsg, setExportMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  const hariDebounced = useDebounced(hariInput, 400);
+  const hari = Number.parseInt(hariDebounced, 10);
+  const hariValid = Number.isInteger(hari) && hari >= 1 && hari <= 31;
+  const hariPending = hariInput !== hariDebounced;
+  const hariInputValid =
+    /^\d{1,2}$/.test(hariInput) &&
+    Number(hariInput) >= 1 &&
+    Number(hariInput) <= 31;
+
+  const reqRef = useRef(0);
+
+  const fetchData = useCallback(async () => {
+    const id = ++reqRef.current;
+    setLoading(true);
+    setErrorMsg("");
+    try {
+      const res = await api.get<SudinResponse>("/rekap/laporan_sudin", {
+        params: { bulan, tahun, hari_efektif: hari },
       });
-
-      // Sign-off block
-      const lastTableFinalY =
-        (doc as unknown as { lastAutoTable?: { finalY?: number } })
-          .lastAutoTable?.finalY ?? 53;
-      const finalY = lastTableFinalY + 8;
-      const pageHeight = doc.internal.pageSize.getHeight();
-      const signY = finalY > pageHeight - 35 ? 15 : finalY;
-      if (finalY > pageHeight - 35) {
-        doc.addPage();
+      if (id !== reqRef.current) return;
+      if (res.data?.success) {
+        setData(res.data);
+      } else {
+        setData(null);
+        setErrorMsg(res.data?.message || "Rekap bulanan tidak dapat dimuat.");
       }
-
-      const tglStr = `Jakarta, ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}`;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8.5);
-      doc.setTextColor(30, 30, 30);
-
-      // Kiri: Kepala Sekolah
-      doc.text("Mengetahui,", 25, signY);
-      doc.text("Kepala SMK Negeri 21 Jakarta", 25, signY + 4.5);
-      doc.setFont("helvetica", "bold");
-      doc.text(kepalaSekolah, 25, signY + 22);
-      doc.setFont("helvetica", "normal");
-      doc.text(`NIP. ${nipKepalaSekolah}`, 25, signY + 26);
-
-      // Kanan: Petugas Presensi
-      doc.text(tglStr, pageWidth - 80, signY);
-      doc.text("Pengelola Sistem Presensi,", pageWidth - 80, signY + 4.5);
-      doc.setFont("helvetica", "bold");
-      doc.text(namaPetugas, pageWidth - 80, signY + 22);
-      doc.setFont("helvetica", "normal");
-      doc.text("SMK Negeri 21 Jakarta", pageWidth - 80, signY + 26);
-
-      doc.save(
-        `Laporan_Bulanan_Sudin_Disdik_${meta.nama_bulan}_${meta.tahun}_SMKN21.pdf`,
-      );
     } catch (err: unknown) {
-      console.error("Gagal mengekspor PDF:", err);
-      const msg = err instanceof Error ? err.message : String(err);
-      alert("Gagal membuat dokumen PDF: " + msg);
+      if (id !== reqRef.current) return;
+      setData(null);
+      setErrorMsg(
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || "Terjadi kesalahan saat memuat data laporan.",
+      );
     } finally {
-      setExporting(false);
+      if (id === reqRef.current) setLoading(false);
+    }
+  }, [bulan, tahun, hari]);
+
+  useEffect(() => {
+    if (isOpen && hariValid) {
+      setExportMsg(null);
+      void fetchData();
+    }
+  }, [isOpen, hariValid, fetchData]);
+
+  const updateSig = (patch: Partial<Penandatangan>) => {
+    const next = { ...sig, ...patch };
+    setSig(next);
+    savePenandatangan(next);
+  };
+
+  const canExport =
+    Boolean(data?.rekap_per_kelas?.length) &&
+    !loading &&
+    !hariPending &&
+    exporting === null;
+
+  const runExport = async (kind: "xlsx" | "pdf") => {
+    if (!data) return;
+    setExporting(kind);
+    setExportMsg(null);
+    try {
+      if (kind === "xlsx") await exportExcel(data, sig);
+      else await exportPdf(data, sig);
+      setExportMsg({
+        ok: true,
+        text: `Berkas ${kind === "xlsx" ? "Excel" : "PDF"} periode ${data.meta.nama_bulan} ${data.meta.tahun} sudah diunduh.`,
+      });
+    } catch (err: unknown) {
+      console.error("Gagal mengekspor laporan:", err);
+      setExportMsg({
+        ok: false,
+        text: `Berkas gagal dibuat${err instanceof Error ? `: ${err.message}` : "."}`,
+      });
+    } finally {
+      setExporting(null);
     }
   };
 
+  const summary = data?.ringkasan_sekolah;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[94vh]">
-        {/* Header Modal */}
-        <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 px-5 sm:px-6 py-4 sm:py-5 text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md">
-              <Building2 className="w-5 h-5 sm:w-6 sm:h-6 text-blue-200" />
-            </div>
-            <div>
-              <h3 className="font-bold text-base sm:text-lg leading-tight">
-                Ekspor Laporan Bulanan Standar Sudin Disdik DKI
-              </h3>
-              <p className="text-xs text-blue-200 mt-0.5">
-                Format Rekapitulasi Suku Dinas Pendidikan Wilayah II Jakarta
-                Pusat
-              </p>
-            </div>
+    <Sheet isOpen={isOpen} onClose={onClose} size="xl" labelledBy="sudin-title">
+      <SheetHeader
+        id="sudin-title"
+        title="Laporan Bulanan Sudin"
+        subtitle="Rekapitulasi kehadiran peserta didik per kelas, siap diunduh dalam Excel atau PDF"
+        icon={<Building2 className="h-5 w-5 text-blue-700" />}
+        onClose={onClose}
+      />
+      <SheetBody className="space-y-5">
+        <section
+          aria-label="Parameter laporan"
+          className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+        >
+          <div className="space-y-1.5">
+            <label
+              htmlFor="sudin-bulan"
+              className="text-sm font-semibold text-slate-800"
+            >
+              Bulan
+            </label>
+            <CustomDropdown
+              value={bulan}
+              onChange={(val) => setBulan(Number(val))}
+              options={BULAN_OPTIONS.map((label, i) => ({
+                value: i + 1,
+                label,
+              }))}
+              size="md"
+            />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-xl hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Content Body */}
-        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
-          {errorMsg && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {/* Pengaturan Parameter Laporan */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                Bulan Pelaporan
-              </label>
-              <select
-                value={bulan}
-                onChange={(e) => setBulan(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              >
-                {BULAN_OPTIONS.map((b) => (
-                  <option key={b.val} value={b.val}>
-                    {b.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                Tahun
-              </label>
-              <select
-                value={tahun}
-                onChange={(e) => setTahun(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              >
-                {[currentYear, currentYear - 1, currentYear - 2].map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                Hari Efektif (HEB)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={31}
-                value={hariEfektif}
-                onChange={(e) => setHariEfektif(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                Kepala Sekolah
-              </label>
-              <input
-                type="text"
-                value={kepalaSekolah}
-                onChange={(e) => setKepalaSekolah(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Ringkasan Angka Sekolah */}
-          {data?.ringkasan_sekolah && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="p-3 rounded-2xl bg-blue-50/70 border border-blue-200">
-                <span className="text-[10px] font-bold text-blue-800 uppercase block">
-                  Total Siswa Terdata
-                </span>
-                <p className="text-xl font-black text-blue-900 mt-0.5">
-                  {data.ringkasan_sekolah.total_siswa}
-                </p>
-                <p className="text-[10px] text-blue-600 truncate">
-                  {data.ringkasan_sekolah.total_kelas} Rombongan Belajar
-                </p>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200">
-                <span className="text-[10px] font-bold text-emerald-800 uppercase block">
-                  Total Hadir (H)
-                </span>
-                <p className="text-xl font-black text-emerald-900 mt-0.5">
-                  {data.ringkasan_sekolah.total_hadir}
-                </p>
-                <p className="text-[10px] text-emerald-600 truncate">
-                  Termasuk PJJ / PKL
-                </p>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200">
-                <span className="text-[10px] font-bold text-amber-800 uppercase block">
-                  Total Absen
-                </span>
-                <p className="text-xl font-black text-amber-900 mt-0.5">
-                  {data.ringkasan_sekolah.total_absen}
-                </p>
-                <p className="text-[10px] text-amber-700 truncate">
-                  S:{data.ringkasan_sekolah.total_sakit} I:
-                  {data.ringkasan_sekolah.total_izin} A:
-                  {data.ringkasan_sekolah.total_alpa}
-                </p>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200">
-                <span className="text-[10px] font-bold text-indigo-800 uppercase block">
-                  % Kehadiran Sekolah
-                </span>
-                <p className="text-xl font-black text-indigo-900 mt-0.5">
-                  {data.ringkasan_sekolah.persentase_kehadiran}%
-                </p>
-                <p className="text-[10px] text-indigo-600 truncate">
-                  Standar Sudin &gt; 95%
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Pratinjau Tabel Per Kelas */}
-          <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-            <div className="bg-slate-100 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800">
-                Pratinjau Kehadiran Per Kelas
-              </span>
-              {loading && (
-                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+          <div className="space-y-1.5">
+            <label
+              htmlFor="sudin-tahun"
+              className="text-sm font-semibold text-slate-800"
+            >
+              Tahun
+            </label>
+            <CustomDropdown
+              value={tahun}
+              onChange={(val) => setTahun(Number(val))}
+              options={[currentYear, currentYear - 1, currentYear - 2].map(
+                (y) => ({
+                  value: y,
+                  label: String(y),
+                }),
               )}
-            </div>
+              size="md"
+            />
+          </div>
+          <div className="col-span-2 space-y-1.5">
+            <label
+              htmlFor="sudin-heb"
+              className="text-sm font-semibold text-slate-800"
+            >
+              Hari efektif belajar (HEB)
+            </label>
+            <input
+              id="sudin-heb"
+              type="text"
+              inputMode="numeric"
+              value={hariInput}
+              onChange={(e) =>
+                setHariInput(e.target.value.replace(/\D/g, "").slice(0, 2))
+              }
+              aria-invalid={!hariInputValid}
+              aria-describedby="sudin-heb-help"
+              className={`${fieldClass} sm:max-w-[50%]`}
+            />
+            <p
+              id="sudin-heb-help"
+              className={`text-xs ${hariInputValid ? "text-slate-500" : "font-semibold text-rose-600"}`}
+            >
+              {hariInputValid
+                ? "Sesuaikan dengan kalender akademik bulan ini (1 sampai 31)."
+                : "Isi angka antara 1 dan 31."}
+            </p>
+          </div>
+        </section>
 
-            <div className="max-h-56 overflow-y-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-600 uppercase text-[10px] sticky top-0 border-b border-slate-200">
+        <section
+          aria-label="Penandatangan"
+          className="rounded-xl border border-slate-200 bg-slate-50 p-3"
+        >
+          {!editSig ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-700">
+                <span className="font-semibold">Penandatangan:</span>{" "}
+                {sig.kepalaSekolah} (NIP {sig.nip}); petugas {sig.petugas}
+              </p>
+              <button
+                type="button"
+                onClick={() => setEditSig(true)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-bold text-blue-700 hover:bg-blue-50 cursor-pointer"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Ubah
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="sig-kepsek"
+                    className="text-sm font-semibold text-slate-800"
+                  >
+                    Kepala sekolah
+                  </label>
+                  <input
+                    id="sig-kepsek"
+                    type="text"
+                    value={sig.kepalaSekolah}
+                    onChange={(e) =>
+                      updateSig({ kepalaSekolah: e.target.value })
+                    }
+                    className={fieldClass}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="sig-nip"
+                    className="text-sm font-semibold text-slate-800"
+                  >
+                    NIP kepala sekolah
+                  </label>
+                  <input
+                    id="sig-nip"
+                    type="text"
+                    value={sig.nip}
+                    onChange={(e) => updateSig({ nip: e.target.value })}
+                    className={fieldClass}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="sig-petugas"
+                    className="text-sm font-semibold text-slate-800"
+                  >
+                    Petugas pengelola
+                  </label>
+                  <input
+                    id="sig-petugas"
+                    type="text"
+                    value={sig.petugas}
+                    onChange={(e) => updateSig({ petugas: e.target.value })}
+                    className={fieldClass}
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-slate-500">
+                  Tersimpan di perangkat ini dan dipakai pada laporan
+                  berikutnya.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setEditSig(false)}
+                  className="min-h-9 rounded-lg px-3 text-xs font-bold text-blue-700 hover:bg-blue-50 cursor-pointer"
+                >
+                  Selesai
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="flex-1">
+              <p>{errorMsg}</p>
+              <button
+                type="button"
+                onClick={() => void fetchData()}
+                className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-rose-800 underline cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Coba lagi
+              </button>
+            </div>
+          </div>
+        )}
+
+        {summary && (
+          <section
+            aria-label="Ringkasan sekolah"
+            className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
+          >
+            <SummaryCard
+              tone="blue"
+              label="Siswa terdata"
+              value={summary.total_siswa}
+            />
+            <SummaryCard
+              tone="emerald"
+              label="Total hadir"
+              value={summary.total_hadir}
+            />
+            <SummaryCard
+              tone="amber"
+              label="Total tidak hadir"
+              value={summary.total_absen}
+              hint={`Sakit ${summary.total_sakit} / Izin ${summary.total_izin} / Alpa ${summary.total_alpa}`}
+            />
+            <SummaryCard
+              tone="indigo"
+              label="Kehadiran sekolah"
+              value={pct(summary.persentase_kehadiran)}
+            />
+          </section>
+        )}
+
+        <section
+          aria-label="Pratinjau per kelas"
+          className="overflow-hidden rounded-2xl border border-slate-200"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100 px-4 py-2.5">
+            <h4 className="text-sm font-bold text-slate-800">
+              Kehadiran per kelas
+              {data ? ` - ${data.meta.nama_bulan} ${data.meta.tahun}` : ""}
+            </h4>
+            {(loading || hariPending) && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Memuat
+              </span>
+            )}
+          </div>
+
+          <div
+            className={`max-h-72 overflow-auto ${loading ? "opacity-60" : ""}`}
+          >
+            {data && data.rekap_per_kelas.length === 0 ? (
+              <p className="py-10 text-center text-sm text-slate-500">
+                Belum ada data kehadiran untuk periode ini.
+              </p>
+            ) : data ? (
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-600">
                   <tr>
-                    <th className="px-3 py-2 text-center w-8">No</th>
-                    <th className="px-3 py-2">Kelas</th>
-                    <th className="px-2 py-2 text-center">Siswa</th>
-                    <th className="px-2 py-2 text-center">Hadir</th>
-                    <th className="px-2 py-2 text-center">Sakit</th>
-                    <th className="px-2 py-2 text-center">Izin</th>
-                    <th className="px-2 py-2 text-center">Alpa</th>
-                    <th className="px-2 py-2 text-center font-bold">Absen</th>
-                    <th className="px-3 py-2 text-center font-bold">% Hadir</th>
+                    <th scope="col" className="w-10 px-3 py-2 text-center">
+                      No
+                    </th>
+                    <th scope="col" className="px-3 py-2">
+                      Kelas
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-center">
+                      Siswa
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-center">
+                      Hadir
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-center">
+                      Sakit
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-center">
+                      Izin
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-center">
+                      Alpa
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-center">
+                      Absen
+                    </th>
+                    <th scope="col" className="min-w-32 px-3 py-2">
+                      % Hadir
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {data?.rekap_per_kelas?.map((item, idx) => (
+                  {data.rekap_per_kelas.map((item, idx) => (
                     <tr key={item.kelas} className="hover:bg-slate-50">
-                      <td className="px-3 py-1.5 text-center text-slate-400 font-medium">
+                      <td className="px-3 py-2 text-center text-slate-400">
                         {idx + 1}
                       </td>
-                      <td className="px-3 py-1.5 font-bold text-slate-800">
+                      <th
+                        scope="row"
+                        className="px-3 py-2 font-bold text-slate-800"
+                      >
                         {item.kelas}
-                      </td>
-                      <td className="px-2 py-1.5 text-center">
+                      </th>
+                      <td className="px-2 py-2 text-center">
                         {item.total_siswa}
                       </td>
-                      <td className="px-2 py-1.5 text-center text-emerald-700 font-semibold">
+                      <td className="px-2 py-2 text-center font-semibold text-emerald-700">
                         {item.hadir}
                       </td>
-                      <td className="px-2 py-1.5 text-center text-blue-600">
+                      <td className="px-2 py-2 text-center text-blue-700">
                         {item.sakit}
                       </td>
-                      <td className="px-2 py-1.5 text-center text-amber-600">
+                      <td className="px-2 py-2 text-center text-amber-700">
                         {item.izin}
                       </td>
-                      <td className="px-2 py-1.5 text-center text-rose-600">
+                      <td className="px-2 py-2 text-center text-rose-700">
                         {item.alpa}
                       </td>
-                      <td className="px-2 py-1.5 text-center font-bold text-slate-700">
+                      <td className="px-2 py-2 text-center font-bold text-slate-700">
                         {item.total_absen}
                       </td>
-                      <td className="px-3 py-1.5 text-center font-bold text-indigo-700">
-                        {item.persentase_kehadiran}%
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className="h-full rounded-full bg-indigo-500"
+                              style={{
+                                width: `${pctNumber(item.persentase_kehadiran)}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="w-14 text-right text-xs font-bold text-indigo-700">
+                            {pct(item.persentase_kehadiran)}
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
+                {summary && (
+                  <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
+                    <tr>
+                      <td className="px-3 py-2" />
+                      <th scope="row" className="px-3 py-2">
+                        Total
+                      </th>
+                      <td className="px-2 py-2 text-center">
+                        {summary.total_siswa}
+                      </td>
+                      <td className="px-2 py-2 text-center">
+                        {summary.total_hadir}
+                      </td>
+                      <td className="px-2 py-2 text-center">
+                        {summary.total_sakit}
+                      </td>
+                      <td className="px-2 py-2 text-center">
+                        {summary.total_izin}
+                      </td>
+                      <td className="px-2 py-2 text-center">
+                        {summary.total_alpa}
+                      </td>
+                      <td className="px-2 py-2 text-center">
+                        {summary.total_absen}
+                      </td>
+                      <td className="px-3 py-2 text-right text-xs">
+                        {pct(summary.persentase_kehadiran)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
-            </div>
+            ) : loading ? (
+              <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+                <span>Menyusun rekap bulanan...</span>
+              </div>
+            ) : (
+              <p className="py-10 text-center text-sm text-slate-500">
+                Data akan tampil setelah parameter laporan valid.
+              </p>
+            )}
           </div>
+        </section>
 
-          {/* Action Buttons */}
-          <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-100">
-            <span className="text-[11px] text-slate-500">
-              Dokumen telah dilengkapi Kop Surat Resmi DKI Jakarta & format baku
-              Sudin.
-            </span>
-
-            <div className="flex items-center gap-2.5 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-bold cursor-pointer"
-              >
-                Tutup
-              </button>
-
-              <button
-                type="button"
-                disabled={loading || exporting || !data?.rekap_per_kelas}
-                onClick={handleExportExcel}
-                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>Unduh Excel (.xlsx)</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={loading || exporting || !data?.rekap_per_kelas}
-                onClick={handleExportPDF}
-                className="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <FileText className="w-4 h-4" />
-                <span>Unduh PDF Resmi</span>
-              </button>
-            </div>
+        {exportMsg && (
+          <div
+            role={exportMsg.ok ? "status" : "alert"}
+            className={`flex items-start gap-2.5 rounded-xl border p-3 text-sm ${
+              exportMsg.ok
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-rose-200 bg-rose-50 text-rose-700"
+            }`}
+          >
+            {exportMsg.ok ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            )}
+            <span>{exportMsg.text}</span>
           </div>
-        </div>
-      </div>
+        )}
+      </SheetBody>
+
+      <SheetFooter>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          className="w-full sm:w-auto"
+        >
+          Tutup
+        </Button>
+        <Button
+          type="button"
+          variant="primary"
+          disabled={!canExport}
+          onClick={() => void runExport("xlsx")}
+          icon={
+            exporting === "xlsx" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-4 w-4" />
+            )
+          }
+          className="w-full bg-emerald-600 hover:bg-emerald-700 sm:w-auto"
+        >
+          Unduh Excel
+        </Button>
+        <Button
+          type="button"
+          variant="primary"
+          disabled={!canExport}
+          onClick={() => void runExport("pdf")}
+          icon={
+            exporting === "pdf" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileText className="h-4 w-4" />
+            )
+          }
+          className="w-full bg-blue-700 hover:bg-blue-800 sm:w-auto"
+        >
+          Unduh PDF
+        </Button>
+      </SheetFooter>
+    </Sheet>
+  );
+}
+
+const TONES = {
+  blue: "border-blue-200 bg-blue-50/70 text-blue-900",
+  emerald: "border-emerald-200 bg-emerald-50/70 text-emerald-900",
+  amber: "border-amber-200 bg-amber-50/70 text-amber-900",
+  indigo: "border-indigo-200 bg-indigo-50/70 text-indigo-900",
+} as const;
+
+function SummaryCard({
+  tone,
+  label,
+  value,
+  hint,
+}: {
+  tone: keyof typeof TONES;
+  label: string;
+  value: number | string;
+  hint?: string;
+}) {
+  return (
+    <div className={`rounded-2xl border p-3 ${TONES[tone]}`}>
+      <span className="block text-xs font-semibold opacity-80">{label}</span>
+      <p className="mt-0.5 text-2xl font-black leading-tight">{value}</p>
+      {hint && <p className="mt-0.5 text-xs opacity-80">{hint}</p>}
     </div>
   );
 }

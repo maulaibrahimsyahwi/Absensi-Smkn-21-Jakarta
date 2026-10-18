@@ -1,11 +1,4 @@
 import React from "react";
-import {
-  Users,
-  CheckCircle2,
-  AlertTriangle,
-  HeartPulse,
-  BookOpen,
-} from "lucide-react";
 import { useCountUp } from "../../hooks/useCountUp";
 import { Skeleton } from "../common/Skeleton";
 
@@ -19,64 +12,79 @@ export interface DashboardStats {
   [key: string]: unknown;
 }
 
-const TONE = {
-  blue: { chip: "bg-blue-50 text-blue-600 ring-blue-100", value: "text-slate-900" },
-  emerald: { chip: "bg-emerald-50 text-emerald-600 ring-emerald-100", value: "text-emerald-700" },
-  amber: { chip: "bg-amber-50 text-amber-600 ring-amber-100", value: "text-amber-700" },
-  rose: { chip: "bg-rose-50 text-rose-600 ring-rose-100", value: "text-rose-700" },
-  indigo: { chip: "bg-indigo-50 text-indigo-600 ring-indigo-100", value: "text-indigo-700" },
+// Warna semantik hanya muncul sebagai titik kecil di samping label.
+const DOT = {
+  blue: "bg-blue-500",
+  emerald: "bg-emerald-500",
+  amber: "bg-amber-500",
+  rose: "bg-rose-500",
+  indigo: "bg-indigo-500",
 } as const;
+
+/**
+ * Pembungkus grid KPI: garis tipis antar-sel dibuat dari `gap-px` di atas
+ * latar slate-200, sehingga tidak perlu border per kartu.
+ * Pastikan jumlah sel memenuhi baris terakhir (pakai col-span bila perlu).
+ */
+export function KpiGrid({
+  className = "",
+  children,
+}: {
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`grid w-full min-w-0 max-w-full gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
 
 export function KpiCard({
   label,
   value,
   tone,
-  icon,
   loading = false,
   hint,
-  index = 0,
   className = "",
   children,
 }: {
   label: string;
   value: number;
-  tone: keyof typeof TONE;
-  icon: React.ReactNode;
+  tone: keyof typeof DOT;
+  /** Dipertahankan agar pemanggil lama tidak error; tidak lagi dirender. */
+  icon?: React.ReactNode;
+  /** Dipertahankan untuk kompatibilitas; animasi bertahap sudah dihapus. */
+  index?: number;
   loading?: boolean;
   hint?: string;
-  index?: number;
   className?: string;
   children?: React.ReactNode;
 }) {
   const n = useCountUp(value);
-  const t = TONE[tone];
 
   return (
-    <div
-      className={`rise-in card-lift rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-xs ${className}`}
-      style={{ "--i": index } as React.CSSProperties}
-    >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-500">{label}</span>
+    <div className={`bg-white p-3 sm:p-5 min-w-0 overflow-hidden ${className}`}>
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
         <span
-          className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl ring-1 ${t.chip}`}
-        >
-          {icon}
-        </span>
+          aria-hidden
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[tone]}`}
+        />
+        <span className="text-xs text-slate-500 truncate">{label}</span>
       </div>
 
       {loading ? (
-        <Skeleton className="h-8 w-20" />
+        <Skeleton className="mt-2 h-7 sm:h-8 w-16 sm:w-20" />
       ) : (
-        <p
-          className={`text-2xl font-extrabold tabular-nums tracking-tight sm:text-3xl ${t.value}`}
-        >
+        <p className="mt-1.5 text-xl sm:text-2xl lg:text-3xl font-semibold tabular-nums tracking-tight text-slate-900">
           {n.toLocaleString("id-ID")}
         </p>
       )}
 
       {!loading && hint && (
-        <p className="mt-1 text-xs text-slate-500 font-medium">{hint}</p>
+        <p className="mt-1 text-xs text-slate-500 truncate">{hint}</p>
       )}
       {!loading && children}
     </div>
@@ -102,70 +110,50 @@ export default function DashboardKpiCards({
     tepat + telat > 0 ? Math.round((tepat / (tepat + telat)) * 100) : null;
 
   return (
-    <div
-      className={`mb-6 grid gap-3 sm:gap-4 ${
+    <KpiGrid
+      className={
         isPiket
-          ? "grid-cols-2 lg:grid-cols-4"
+          ? "grid-cols-2 sm:grid-cols-4"
           : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
-      }`}
+      }
     >
       <KpiCard
-        index={0}
         label="Total siswa"
         value={stats.total_siswa || 0}
         tone="blue"
         loading={loading}
-        icon={<Users className="h-4 w-4" />}
       />
 
       <KpiCard
-        index={1}
         label="Tepat waktu"
         value={tepat}
         tone="emerald"
         loading={loading}
-        icon={<CheckCircle2 className="h-4 w-4" />}
         hint={ketepatan !== null ? `${ketepatan}% dari yang hadir` : undefined}
       />
 
-      <KpiCard
-        index={2}
-        label="Terlambat"
-        value={telat}
-        tone="amber"
-        loading={loading}
-        icon={<AlertTriangle className="h-4 w-4" />}
-      />
+      <KpiCard label="Terlambat" value={telat} tone="amber" loading={loading} />
 
       <KpiCard
-        index={3}
         label="Sakit dan izin"
         value={sakit + izin}
         tone="rose"
         loading={loading}
-        icon={<HeartPulse className="h-4 w-4" />}
       >
-        <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] sm:text-xs font-semibold">
-          <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-rose-700 border border-rose-200/60">
-            Sakit {sakit}
-          </span>
-          <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-blue-700 border border-blue-200/60">
-            Izin {izin}
-          </span>
-        </div>
+        <p className="mt-1 text-xs tabular-nums text-slate-500">
+          Sakit {sakit} · Izin {izin}
+        </p>
       </KpiCard>
 
       {!isPiket && (
         <KpiCard
-          index={4}
-          label="Kunjungan perpustakaan"
+          label="Kunjungan perpus"
           value={stats.total_perpus || 0}
           tone="indigo"
           loading={loading}
-          icon={<BookOpen className="h-4 w-4" />}
-          className="col-span-2 sm:col-span-3 lg:col-span-1"
+          className="col-span-2 sm:col-span-1"
         />
       )}
-    </div>
+    </KpiGrid>
   );
 }

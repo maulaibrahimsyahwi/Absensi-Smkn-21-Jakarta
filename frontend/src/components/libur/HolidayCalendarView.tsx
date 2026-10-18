@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
-  Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
   Search,
@@ -10,13 +9,11 @@ import {
   Lock,
   Download,
   X,
-  LayoutGrid,
-  List as ListIcon,
-  Clock,
   Plus,
 } from "lucide-react";
 import { HolidayEvent } from "../../types/libur";
 import Sheet from "../ui/Sheet";
+import CustomDropdown from "../CustomDropdown";
 
 export interface HolidayCalendarViewProps {
   events: HolidayEvent[];
@@ -46,6 +43,8 @@ const MONTH_NAMES_ID = [
   "Desember",
 ];
 
+const MONTH_SHORT_ID = MONTH_NAMES_ID.map((m) => m.slice(0, 3));
+
 const WEEKDAY_NAMES_ID = [
   { short: "Sen", full: "Senin" },
   { short: "Sel", full: "Selasa" },
@@ -56,57 +55,39 @@ const WEEKDAY_NAMES_ID = [
   { short: "Min", full: "Minggu", isWeekend: true },
 ];
 
-const KATEGORI_CONFIG: Record<
-  string,
-  {
-    label: string;
-    badgeBg: string;
-    badgeText: string;
-    badgeBorder: string;
-    dotColor: string;
-    borderAccent: string;
-  }
-> = {
-  libur_nasional: {
-    label: "Libur Nasional (SKB)",
-    badgeBg: "bg-rose-50",
-    badgeText: "text-rose-800",
-    badgeBorder: "border-rose-200",
-    dotColor: "bg-rose-600",
-    borderAccent: "border-l-[3px] border-l-rose-600",
-  },
-  cuti_bersama: {
-    label: "Cuti Bersama",
-    badgeBg: "bg-amber-50",
-    badgeText: "text-amber-800",
-    badgeBorder: "border-amber-200",
-    dotColor: "bg-amber-600",
-    borderAccent: "border-l-[3px] border-l-amber-600",
-  },
-  libur_semester: {
-    label: "Libur Semester",
-    badgeBg: "bg-purple-50",
-    badgeText: "text-purple-800",
-    badgeBorder: "border-purple-200",
-    dotColor: "bg-purple-600",
-    borderAccent: "border-l-[3px] border-l-purple-600",
-  },
-  khusus: {
-    label: "Libur Khusus",
-    badgeBg: "bg-emerald-50",
-    badgeText: "text-emerald-800",
-    badgeBorder: "border-emerald-200",
-    dotColor: "bg-emerald-600",
-    borderAccent: "border-l-[3px] border-l-emerald-600",
-  },
-  masuk_khusus: {
-    label: "Masuk Khusus",
-    badgeBg: "bg-blue-50",
-    badgeText: "text-blue-800",
-    badgeBorder: "border-blue-200",
-    dotColor: "bg-blue-600",
-    borderAccent: "border-l-[3px] border-l-blue-600",
-  },
+/** Satu-satunya pembeda antar kategori: titik warna + label. */
+interface CategoryTheme {
+  label: string;
+  dot: string;
+}
+
+const KATEGORI_CONFIG: Record<string, CategoryTheme> = {
+  libur_nasional: { label: "Libur Nasional", dot: "bg-rose-500" },
+  cuti_bersama: { label: "Cuti Bersama", dot: "bg-amber-500" },
+  libur_semester: { label: "Libur Semester", dot: "bg-violet-500" },
+  khusus: { label: "Libur Khusus", dot: "bg-emerald-500" },
+  masuk_khusus: { label: "Masuk Khusus", dot: "bg-blue-500" },
+};
+
+const FALLBACK_THEME: CategoryTheme = {
+  label: "Agenda Sekolah",
+  dot: "bg-slate-400",
+};
+
+const STATUS_DOT: Record<string, string> = {
+  libur: "bg-rose-500",
+  masuk_khusus: "bg-blue-500",
+  weekend: "bg-slate-400",
+  normal: "bg-emerald-500",
+};
+
+const getCategoryTheme = (
+  kategori?: string,
+  tipeHari?: string,
+): CategoryTheme => {
+  if (tipeHari === "masuk_khusus") return KATEGORI_CONFIG.masuk_khusus;
+  if (kategori && KATEGORI_CONFIG[kategori]) return KATEGORI_CONFIG[kategori];
+  return FALLBACK_THEME;
 };
 
 const formatDateYMD = (year: number, month: number, day: number): string => {
@@ -125,6 +106,158 @@ const parseDateYMD = (ymdStr: string) => {
     day: parseInt(parts[2], 10),
   };
 };
+
+const formatShort = (ymd?: string): string => {
+  if (!ymd) return "";
+  const p = parseDateYMD(ymd);
+  if (!p) return ymd;
+  return `${p.day} ${MONTH_SHORT_ID[p.month]} ${p.year}`;
+};
+
+/** "17–19 Okt 2026" bila satu bulan, selain itu "30 Des 2026 – 2 Jan 2027". */
+const formatRange = (start?: string, end?: string): string => {
+  if (!start) return "";
+  if (!end || end === start) return formatShort(start);
+  const a = parseDateYMD(start);
+  const b = parseDateYMD(end);
+  if (!a || !b) return `${start} – ${end}`;
+  if (a.year === b.year && a.month === b.month) {
+    return `${a.day}–${b.day} ${MONTH_SHORT_ID[a.month]} ${a.year}`;
+  }
+  return `${formatShort(start)} – ${formatShort(end)}`;
+};
+
+const iconBtn =
+  "p-1.5 rounded-md text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer";
+const textLink =
+  "inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-900 transition-colors cursor-pointer";
+const selectCls =
+  "h-8 px-2 bg-white border border-slate-200 rounded-md text-sm text-slate-800 hover:border-slate-300 focus:border-slate-900 focus:outline-hidden cursor-pointer";
+
+/* ------------------------------------------------------------------ */
+/* Satu agenda (dipakai di mode daftar dan di detail tanggal)          */
+/* ------------------------------------------------------------------ */
+interface EventItemProps {
+  ev: HolidayEvent;
+  isAdmin: boolean;
+  clamp?: boolean;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  onPreview?: () => void;
+}
+
+function EventItem({
+  ev,
+  isAdmin,
+  clamp,
+  onEdit,
+  onDelete,
+  onPreview,
+}: EventItemProps): React.JSX.Element {
+  const theme = getCategoryTheme(ev.kategori, ev.tipe_hari);
+  const isBuiltin = Boolean(ev.is_builtin);
+  const isMasukKhusus = ev.tipe_hari === "masuk_khusus";
+  const label = isBuiltin
+    ? "Libur Nasional (SKB)"
+    : isMasukKhusus
+      ? "Masuk Khusus"
+      : theme.label;
+
+  return (
+    <div className="flex items-start gap-3">
+      <span
+        className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${theme.dot}`}
+        aria-hidden
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-3">
+          <h4 className="text-sm font-medium text-slate-900 leading-snug break-words">
+            {ev.nama}
+          </h4>
+
+          {isAdmin && (
+            <div className="flex items-center shrink-0 -mt-1 -mr-1.5">
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={onEdit}
+                  className={iconBtn}
+                  title="Edit agenda"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {isBuiltin ? (
+                <span
+                  className="p-1.5 text-slate-300 inline-flex items-center cursor-not-allowed"
+                  title="Libur nasional otomatis dari SKB"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                </span>
+              ) : (
+                onDelete && (
+                  <button
+                    type="button"
+                    onClick={onDelete}
+                    className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    title="Hapus agenda"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )
+              )}
+            </div>
+          )}
+        </div>
+
+        <p className="mt-0.5 text-xs text-slate-500">
+          {formatRange(ev.tanggal_mulai || ev.tanggal, ev.tanggal_selesai)}
+          {" · "}
+          {label}
+          {" · "}
+          {isMasukKhusus ? "Presensi dibuka" : "Presensi ditutup"}
+        </p>
+
+        {ev.keterangan && (
+          <p
+            className={`mt-2 text-xs text-slate-600 leading-relaxed ${
+              clamp ? "line-clamp-2" : ""
+            }`}
+          >
+            {ev.keterangan}
+          </p>
+        )}
+
+        {ev.lampiran_surat && (
+          <div className="mt-2.5 flex items-center gap-4">
+            {onPreview ? (
+              <button type="button" onClick={onPreview} className={textLink}>
+                <FileText className="w-3.5 h-3.5" />
+                Surat edaran
+              </button>
+            ) : (
+              <a
+                href={ev.lampiran_surat}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={textLink}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Surat edaran
+              </a>
+            )}
+            <a href={ev.lampiran_surat} download className={textLink}>
+              <Download className="w-3.5 h-3.5" />
+              Unduh
+            </a>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 
 export function HolidayCalendarView({
   events = [],
@@ -169,14 +302,13 @@ export function HolidayCalendarView({
   // Mode: "calendar" vs "list"
   const [viewMode, setViewMode] = useState<"calendar" | "list">("calendar");
 
-  // Popup detail per tanggal
+  // Detail per tanggal
   const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
 
-  // Filter & Search untuk list mode
+  // Filter & search untuk mode daftar
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
 
-  // Navigasi bulan
   const handlePrevMonth = () => {
     if (currentMonth === 0) {
       const prevY = currentYear - 1;
@@ -218,7 +350,7 @@ export function HolidayCalendarView({
     onSelectYear(String(yVal));
   };
 
-  // Touch swipe gesture untuk ganti bulan di perangkat mobile/tablet
+  // Swipe untuk ganti bulan di perangkat sentuh
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
 
@@ -232,7 +364,6 @@ export function HolidayCalendarView({
     const diffX = e.changedTouches[0].clientX - touchStartX.current;
     const diffY = e.changedTouches[0].clientY - touchStartY.current;
 
-    // Deteksi swipe horizontal jika pergeseran > 50px dan lebih dominan dibanding vertical scroll
     if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
       if (diffX > 0) {
         handlePrevMonth();
@@ -244,10 +375,9 @@ export function HolidayCalendarView({
     touchStartY.current = null;
   };
 
-  // Kalkulasi sel kalender (Senin s/d Minggu)
+  // Sel kalender (Senin s/d Minggu)
   const gridCells = useMemo(() => {
     const firstDayDate = new Date(currentYear, currentMonth, 1);
-    // Senin = 0, Minggu = 6
     const startOffset = (firstDayDate.getDay() + 6) % 7;
 
     const daysInCurrentMonth = new Date(
@@ -267,7 +397,6 @@ export function HolidayCalendarView({
       isToday: boolean;
     }> = [];
 
-    // Hari dari bulan sebelumnya
     for (let i = startOffset - 1; i >= 0; i--) {
       const d = daysInPrevMonth - i;
       const prevM = currentMonth === 0 ? 11 : currentMonth - 1;
@@ -285,7 +414,6 @@ export function HolidayCalendarView({
       });
     }
 
-    // Hari dari bulan saat ini
     for (let d = 1; d <= daysInCurrentMonth; d++) {
       const dStr = formatDateYMD(currentYear, currentMonth, d);
       const dayOfWeek =
@@ -301,9 +429,7 @@ export function HolidayCalendarView({
       });
     }
 
-    // Hari dari bulan berikutnya untuk melengkapi baris grid
     let remaining = (7 - (cells.length % 7)) % 7;
-    // Jaga konsistensi baris grid (minimal 5 baris = 35 sel)
     if (cells.length + remaining < 35) {
       remaining += 7;
     }
@@ -327,7 +453,7 @@ export function HolidayCalendarView({
     return cells;
   }, [currentYear, currentMonth, todayYMD]);
 
-  // Pemetaan cepat: Date string -> Array of HolidayEvent
+  // Pemetaan cepat: tanggal -> daftar agenda
   const eventsByDate = useMemo(() => {
     const map = new Map<string, HolidayEvent[]>();
 
@@ -378,7 +504,6 @@ export function HolidayCalendarView({
     return map;
   }, [events]);
 
-  // Klik pada sel kalender (pindah bulan jika sel trailing)
   const handleCellClick = (cell: (typeof gridCells)[0]) => {
     if (!cell.isCurrentMonth) {
       setCurrentMonth(cell.month);
@@ -390,13 +515,11 @@ export function HolidayCalendarView({
     setSelectedDateStr(cell.dateStr);
   };
 
-  // Event untuk tanggal yang dipilih di modal
   const selectedDateEvents = useMemo(() => {
     if (!selectedDateStr) return [];
     return eventsByDate.get(selectedDateStr) || [];
   }, [selectedDateStr, eventsByDate]);
 
-  // Info tanggal pilihan
   const selectedDateInfo = useMemo(() => {
     if (!selectedDateStr) return null;
     const p = parseDateYMD(selectedDateStr);
@@ -415,38 +538,33 @@ export function HolidayCalendarView({
       (e) => e.tipe_hari !== "masuk_khusus",
     );
 
-    let statusText = "Hari Sekolah Aktif";
+    let statusText = "Hari sekolah aktif";
     let statusDesc = "Kegiatan belajar mengajar dan presensi berjalan normal.";
     let statusType: "normal" | "libur" | "masuk_khusus" | "weekend" = "normal";
 
     if (hasMasukKhusus) {
-      statusText = "Wajib Masuk Khusus";
-      statusDesc = "Presensi kehadiran dibuka khusus (agenda resmi sekolah).";
+      statusText = "Wajib masuk khusus";
+      statusDesc = "Presensi dibuka khusus (agenda resmi sekolah).";
       statusType = "masuk_khusus";
     } else if (hasLibur) {
-      statusText = "Sekolah Diliburkan";
-      statusDesc = "Presensi kehadiran ditutup untuk seluruh siswa.";
+      statusText = "Sekolah diliburkan";
+      statusDesc = "Presensi ditutup untuk seluruh siswa.";
       statusType = "libur";
     } else if (isWeekend) {
-      statusText = `Libur Akhir Pekan (${weekdayName})`;
+      statusText = `Libur akhir pekan (${weekdayName})`;
       statusDesc = "Hari libur rutin akhir pekan.";
       statusType = "weekend";
     }
 
     return {
       fullDateText,
-      dayNum: p.day,
-      monthName,
-      year: p.year,
-      weekdayName,
-      isWeekend,
       statusText,
       statusDesc,
       statusType,
     };
   }, [selectedDateStr, selectedDateEvents]);
 
-  // Filter daftar untuk list mode
+  // Filter daftar
   const filteredEventsForList = useMemo(() => {
     return events.filter((ev) => {
       const q = searchQuery.toLowerCase();
@@ -467,31 +585,22 @@ export function HolidayCalendarView({
     });
   }, [events, searchQuery, categoryFilter]);
 
-  const getCategoryTheme = (kategori?: string, tipeHari?: string) => {
-    if (tipeHari === "masuk_khusus") {
-      return KATEGORI_CONFIG.masuk_khusus;
-    }
-    if (kategori && KATEGORI_CONFIG[kategori]) {
-      return KATEGORI_CONFIG[kategori];
-    }
-    return {
-      label: "Agenda Sekolah",
-      badgeBg: "bg-slate-50",
-      badgeText: "text-slate-700",
-      badgeBorder: "border-slate-200",
-      dotColor: "bg-slate-500",
-      borderAccent: "border-l-[3px] border-l-slate-400",
-    };
-  };
-
-  // Hitung jumlah agenda per bulan di tahun aktif
+  // Jumlah agenda per bulan di tahun aktif
   const monthEventCounts = useMemo(() => {
     const counts: number[] = Array(12).fill(0);
-    const countedKeysByMonth = Array.from({ length: 12 }, () => new Set<string>());
+    const countedKeysByMonth = Array.from(
+      { length: 12 },
+      () => new Set<string>(),
+    );
 
     events.forEach((ev) => {
       const start = (ev.tanggal_mulai || ev.tanggal || "").trim();
-      const end = (ev.tanggal_selesai || ev.tanggal_mulai || ev.tanggal || "").trim();
+      const end = (
+        ev.tanggal_selesai ||
+        ev.tanggal_mulai ||
+        ev.tanggal ||
+        ""
+      ).trim();
       if (!start) return;
 
       const pStart = parseDateYMD(start);
@@ -519,7 +628,7 @@ export function HolidayCalendarView({
     return counts;
   }, [events, currentYear]);
 
-  // Ringkasan jumlah libur di bulan terpilih
+  // Ringkasan bulan terpilih
   const monthStats = useMemo(() => {
     let liburNasional = 0;
     let cutiBersama = 0;
@@ -547,200 +656,182 @@ export function HolidayCalendarView({
     return { liburNasional, cutiBersama, liburSemester, masukKhusus };
   }, [gridCells, eventsByDate]);
 
+  const summaryItems = [
+    {
+      key: "nasional",
+      count: monthStats.liburNasional,
+      label: "libur nasional",
+      dot: KATEGORI_CONFIG.libur_nasional.dot,
+    },
+    {
+      key: "cuti",
+      count: monthStats.cutiBersama,
+      label: "cuti bersama",
+      dot: KATEGORI_CONFIG.cuti_bersama.dot,
+    },
+    {
+      key: "semester",
+      count: monthStats.liburSemester,
+      label: "libur semester",
+      dot: KATEGORI_CONFIG.libur_semester.dot,
+    },
+    {
+      key: "masuk",
+      count: monthStats.masukKhusus,
+      label: "masuk khusus",
+      dot: KATEGORI_CONFIG.masuk_khusus.dot,
+    },
+  ].filter((item) => item.count > 0);
+
+  const monthDropdownOptions = useMemo(() => {
+    return MONTH_NAMES_ID.map((name, idx) => {
+      const count = monthEventCounts[idx] || 0;
+      return {
+        value: idx,
+        label: count > 0 ? `${name} (${count})` : name,
+      };
+    });
+  }, [monthEventCounts]);
+
+  const yearDropdownOptions = useMemo(() => {
+    return [-1, 0, 1, 2].map((offset) => {
+      const y = today.getFullYear() + offset;
+      return {
+        value: y,
+        label: String(y),
+      };
+    });
+  }, [today]);
+
+  const categoryDropdownOptions = useMemo(
+    () => [
+      { value: "all", label: "Semua kategori" },
+      { value: "libur_nasional", label: "Libur Nasional (SKB)" },
+      { value: "cuti_bersama", label: "Cuti Bersama" },
+      { value: "libur_semester", label: "Libur Semester" },
+      { value: "khusus", label: "Khusus Sekolah" },
+      { value: "masuk_khusus", label: "Wajib Masuk Khusus" },
+    ],
+    []
+  );
+
   return (
-    <div className="space-y-3.5">
-      {/* Top Bar: Navigasi Bulan, Tahun, Toggle Mode, dan Tombol Tambah */}
-      <div className="bg-slate-50/90 p-3 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        {/* Navigasi Bulan & Tahun */}
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center bg-white rounded-xl border border-slate-200 p-0.5">
+          <div className="flex items-center">
             <button
               type="button"
               onClick={handlePrevMonth}
-              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-              title="Bulan Sebelumnya"
+              className={iconBtn}
+              title="Bulan sebelumnya"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={handleNextMonth}
-              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-              title="Bulan Berikutnya"
+              className={iconBtn}
+              title="Bulan berikutnya"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <select
+          <div className="w-36 sm:w-44">
+            <CustomDropdown
               value={currentMonth}
-              onChange={(e) => handleMonthChange(parseInt(e.target.value, 10))}
-              className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-purple-400 focus:outline-hidden cursor-pointer"
-            >
-              {MONTH_NAMES_ID.map((name, idx) => {
-                const count = monthEventCounts[idx] || 0;
-                return (
-                  <option key={name} value={idx}>
-                    {name} {count > 0 ? `(${count} agenda)` : ""}
-                  </option>
-                );
-              })}
-            </select>
+              onChange={(val) => handleMonthChange(Number(val))}
+              options={monthDropdownOptions}
+              size="sm"
+            />
+          </div>
 
-            <select
+          <div className="w-24 sm:w-28">
+            <CustomDropdown
               value={currentYear}
-              onChange={(e) => handleYearChange(parseInt(e.target.value, 10))}
-              className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-purple-400 focus:outline-hidden cursor-pointer"
-            >
-              {[-1, 0, 1, 2].map((offset) => {
-                const y = today.getFullYear() + offset;
-                return (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                );
-              })}
-            </select>
-
-            <button
-              type="button"
-              onClick={handleTodayClick}
-              className="px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
-              title="Kembali ke Hari Ini"
-            >
-              Hari Ini
-            </button>
+              onChange={(val) => handleYearChange(Number(val))}
+              options={yearDropdownOptions}
+              size="sm"
+            />
           </div>
+
+          <button
+            type="button"
+            onClick={handleTodayClick}
+            className="h-8 px-2.5 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            title="Kembali ke hari ini"
+          >
+            Hari ini
+          </button>
         </div>
 
-        {/* View Mode Toggle */}
-        <div className="flex items-center gap-2 self-end sm:self-auto">
-          <div className="bg-slate-200/80 p-0.5 rounded-xl flex items-center">
-            <button
-              type="button"
-              onClick={() => setViewMode("calendar")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                viewMode === "calendar"
-                  ? "bg-white text-purple-700 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Kalender</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("list")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                viewMode === "list"
-                  ? "bg-white text-purple-700 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <ListIcon className="w-3.5 h-3.5" />
-              <span>Daftar</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Ringkasan & Legenda Kategori */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1 text-xs">
-        {/* Ringkasan Jumlah Libur di Bulan Terpilih */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="font-semibold text-slate-700">
-            {MONTH_NAMES_ID[currentMonth]} {currentYear}:
-          </span>
-          {monthStats.liburNasional > 0 && (
-            <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-medium">
-              {monthStats.liburNasional} Libur Nasional
-            </span>
-          )}
-          {monthStats.cutiBersama > 0 && (
-            <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-medium">
-              {monthStats.cutiBersama} Cuti Bersama
-            </span>
-          )}
-          {monthStats.liburSemester > 0 && (
-            <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-medium">
-              {monthStats.liburSemester} Libur Semester
-            </span>
-          )}
-          {monthStats.masukKhusus > 0 && (
-            <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium">
-              {monthStats.masukKhusus} Masuk Khusus
-            </span>
-          )}
-          {monthStats.liburNasional === 0 &&
-            monthStats.cutiBersama === 0 &&
-            monthStats.liburSemester === 0 &&
-            monthStats.masukKhusus === 0 && (
-              <span className="text-slate-400 text-xs">
-                Tidak ada agenda khusus di bulan ini
-              </span>
-            )}
-          {monthStats.liburNasional === 0 && (
-            <div className="flex items-center gap-1 text-[11px] text-slate-500">
-              <span className="text-slate-400 hidden md:inline">Bulan bertanggal merah:</span>
-              {[0, 2, 4, 11].map((mIdx) => (
-                <button
-                  key={mIdx}
-                  type="button"
-                  onClick={() => setCurrentMonth(mIdx)}
-                  className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-colors cursor-pointer"
-                >
-                  {MONTH_NAMES_ID[mIdx]}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Legenda Kategori */}
-        <div className="flex items-center gap-3 flex-wrap text-[11px] text-slate-600">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-rose-600 shrink-0" />
-            <span>Libur Nasional</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-amber-600 shrink-0" />
-            <span>Cuti Bersama</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-purple-600 shrink-0" />
-            <span>Libur Semester</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
-            <span>Masuk Khusus</span>
-          </div>
-        </div>
-      </div>
-
-      {/* TAMPILAN 1: GRID KALENDER VISUAL */}
-      {viewMode === "calendar" ? (
         <div
-          className="bg-white rounded-2xl border border-slate-200 overflow-hidden select-none touch-pan-y"
+          role="tablist"
+          aria-label="Tampilan"
+          className="inline-flex self-start sm:self-auto rounded-md border border-slate-200 p-0.5 text-xs font-medium"
+        >
+          {(
+            [
+              { id: "calendar", label: "Kalender" },
+              { id: "list", label: "Daftar" },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={viewMode === tab.id}
+              onClick={() => setViewMode(tab.id)}
+              className={`px-3 py-1 rounded transition-colors cursor-pointer ${
+                viewMode === tab.id
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Ringkasan bulan */}
+      <p className="flex items-center gap-x-4 gap-y-1 flex-wrap text-xs text-slate-500">
+        <span className="font-medium text-slate-900">
+          {MONTH_NAMES_ID[currentMonth]} {currentYear}
+        </span>
+        {summaryItems.length > 0 ? (
+          summaryItems.map((item) => (
+            <span key={item.key} className="inline-flex items-center gap-1.5">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${item.dot}`}
+                aria-hidden
+              />
+              {item.count} {item.label}
+            </span>
+          ))
+        ) : (
+          <span>Tidak ada agenda khusus</span>
+        )}
+      </p>
+
+      {viewMode === "calendar" ? (
+        /* KALENDER */
+        <div
+          className="border border-slate-200 rounded-lg overflow-hidden select-none touch-pan-y"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          {/* Header Hari dalam Seminggu */}
-          <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-semibold text-slate-600">
+          <div className="grid grid-cols-7 border-b border-slate-200 text-center text-xs text-slate-500">
             {WEEKDAY_NAMES_ID.map((wd) => (
-              <div
-                key={wd.short}
-                className={`py-2.5 border-r border-slate-200 last:border-r-0 ${
-                  wd.isWeekend ? "text-rose-600" : ""
-                }`}
-              >
+              <div key={wd.short} className="py-2">
                 <span className="hidden sm:inline">{wd.full}</span>
                 <span className="sm:hidden">{wd.short}</span>
               </div>
             ))}
           </div>
 
-          {/* Grid Sel Hari */}
           <div className="grid grid-cols-7 bg-slate-200 gap-px">
             {gridCells.map((cell) => {
               const cellEvents = eventsByDate.get(cell.dateStr) || [];
@@ -748,7 +839,9 @@ export function HolidayCalendarView({
               const isSelected = selectedDateStr === cell.dateStr;
 
               const cellLabel = `${cell.dayNum} ${MONTH_NAMES_ID[cell.month]} ${cell.year}${
-                hasEvents ? `, ${cellEvents.length} agenda: ${cellEvents.map((e) => e.nama).join(", ")}` : ""
+                hasEvents
+                  ? `, ${cellEvents.length} agenda: ${cellEvents.map((e) => e.nama).join(", ")}`
+                  : ""
               }`;
 
               return (
@@ -757,94 +850,61 @@ export function HolidayCalendarView({
                   key={cell.dateStr}
                   onClick={() => handleCellClick(cell)}
                   aria-label={cellLabel}
-                  className={`w-full text-left min-h-[74px] sm:min-h-[110px] p-1.5 flex flex-col justify-between transition-colors cursor-pointer relative outline-hidden focus-visible:ring-2 focus-visible:ring-purple-500 ${
+                  className={`w-full text-left min-h-[60px] sm:min-h-[104px] p-1 sm:p-1.5 flex flex-col transition-colors cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-inset ${
                     cell.isCurrentMonth
-                      ? cell.isWeekend
-                        ? "bg-slate-50/70 hover:bg-slate-100/70"
-                        : "bg-white hover:bg-slate-50"
-                      : "bg-slate-100/40 text-slate-400 hover:bg-slate-100/70"
-                  } ${
-                    isSelected
-                      ? "ring-2 ring-purple-600 ring-inset z-10 bg-purple-50/30"
-                      : ""
-                  }`}
+                      ? "bg-white hover:bg-slate-50"
+                      : "bg-slate-50 hover:bg-slate-100"
+                  } ${isSelected ? "ring-1 ring-inset ring-slate-900 z-10" : ""}`}
                 >
-                  {/* Nomor Tanggal */}
-                  <div className="flex items-center justify-between w-full">
-                    <span
-                      className={`text-xs font-semibold flex items-center justify-center rounded-lg transition-transform ${
-                        cell.isToday
-                          ? "w-6 h-6 bg-blue-600 text-white font-bold"
-                          : cell.isCurrentMonth
-                            ? cell.isWeekend
-                              ? "text-rose-600"
-                              : "text-slate-800"
-                            : "text-slate-400"
-                      }`}
-                    >
-                      {cell.dayNum}
-                    </span>
-                  </div>
+                  <span
+                    className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs tabular-nums ${
+                      cell.isToday
+                        ? "bg-slate-900 text-white font-semibold"
+                        : cell.isCurrentMonth
+                          ? cell.isWeekend
+                            ? "text-slate-400"
+                            : "text-slate-800"
+                          : "text-slate-300"
+                    }`}
+                  >
+                    {cell.dayNum}
+                  </span>
 
-                  {/* Indikator Dot di Mobile (<640px) */}
-                  <div className="flex sm:hidden items-center justify-center gap-1 mt-1 flex-wrap min-h-[14px] w-full">
-                    {hasEvents && (
-                      <>
-                        {cellEvents.slice(0, 3).map((ev, evIdx) => {
-                          const theme = getCategoryTheme(
-                            ev.kategori,
-                            ev.tipe_hari,
-                          );
-                          return (
-                            <span
-                              key={`${ev.id || ev.nama}-${evIdx}`}
-                              className={`w-1.5 h-1.5 rounded-full ${theme.dotColor}`}
-                              title={ev.nama}
-                            />
-                          );
-                        })}
-                        {cellEvents.length > 3 && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                        )}
-                      </>
+                  {/* Mobile: titik */}
+                  <div className="sm:hidden mt-1 pl-1 flex items-center gap-0.5 flex-wrap">
+                    {cellEvents.slice(0, 3).map((ev, evIdx) => (
+                      <span
+                        key={`${ev.id || ev.nama}-${evIdx}`}
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          getCategoryTheme(ev.kategori, ev.tipe_hari).dot
+                        }`}
+                      />
+                    ))}
+                    {cellEvents.length > 3 && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
                     )}
                   </div>
 
-                  {/* Task Pills Di Dalam Sel Tanggal di Tablet & Desktop (>=640px) */}
-                  <div className="hidden sm:block flex-1 space-y-1 overflow-hidden mt-1 w-full">
-                    {hasEvents ? (
-                      <>
-                        {cellEvents.slice(0, 2).map((ev, evIdx) => {
-                          const theme = getCategoryTheme(
-                            ev.kategori,
-                            ev.tipe_hari,
-                          );
-                          return (
-                            <div
-                              key={`${ev.id || ev.nama}-${evIdx}`}
-                              className={`flex items-center gap-1.5 px-1.5 py-1 rounded text-[11px] font-semibold border transition-all truncate ${theme.badgeBg} ${theme.badgeText} ${theme.badgeBorder} ${theme.borderAccent}`}
-                              title={`${ev.nama} (${theme.label})`}
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${theme.dotColor}`}
-                              />
-                              <span className="truncate flex-1 leading-none">
-                                {ev.nama}
-                              </span>
-                            </div>
-                          );
-                        })}
-
-                        {cellEvents.length > 2 && (
-                          <div
-                            className="px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 text-center truncate transition-colors"
-                          >
-                            +{cellEvents.length - 2} lainnya
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <div className="h-full min-h-[20px]" />
+                  {/* Tablet & desktop: judul agenda */}
+                  <div className="hidden sm:block mt-1 space-y-0.5 overflow-hidden">
+                    {cellEvents.slice(0, 2).map((ev, evIdx) => (
+                      <div
+                        key={`${ev.id || ev.nama}-${evIdx}`}
+                        className="flex items-center gap-1.5 text-[11px] text-slate-700"
+                        title={ev.nama}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            getCategoryTheme(ev.kategori, ev.tipe_hari).dot
+                          }`}
+                        />
+                        <span className="truncate">{ev.nama}</span>
+                      </div>
+                    ))}
+                    {cellEvents.length > 2 && (
+                      <div className="text-[11px] text-slate-400 pl-3">
+                        +{cellEvents.length - 2} lainnya
+                      </div>
                     )}
                   </div>
                 </button>
@@ -853,150 +913,63 @@ export function HolidayCalendarView({
           </div>
         </div>
       ) : (
-        /* TAMPILAN 2: DAFTAR / TABEL DENGAN FILTER & SEARCH */
-        <div className="space-y-3">
-          {/* Search Bar & Kategori Filter */}
+        /* DAFTAR */
+        <div className="space-y-4">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari nama hari libur, nomor edaran, atau keterangan..."
-                className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white focus:ring-2 focus:ring-purple-400 focus:outline-hidden"
+                placeholder="Cari nama libur atau keterangan"
+                className="w-full h-9 pl-9 pr-3 rounded-md border border-slate-200 text-sm placeholder:text-slate-400 focus:border-slate-900 focus:outline-hidden"
               />
             </div>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 focus:ring-2 focus:ring-purple-400 focus:outline-hidden"
-            >
-              <option value="all">Semua Kategori</option>
-              <option value="libur_nasional">Libur Nasional (SKB)</option>
-              <option value="cuti_bersama">Cuti Bersama</option>
-              <option value="libur_semester">Libur Semester</option>
-              <option value="khusus">Khusus Sekolah</option>
-              <option value="masuk_khusus">Wajib Masuk Khusus</option>
-            </select>
+            <div className="w-full sm:w-60">
+              <CustomDropdown
+                value={categoryFilter}
+                onChange={(val) => setCategoryFilter(String(val))}
+                options={categoryDropdownOptions}
+                size="sm"
+                placeholder="Pilih kategori..."
+              />
+            </div>
           </div>
 
-          {/* List Kartu */}
           {filteredEventsForList.length === 0 ? (
-            <div className="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-500 space-y-2">
-              <CalendarIcon className="w-8 h-8 mx-auto text-slate-400" />
-              <p className="text-sm font-semibold text-slate-800">
+            <div className="py-12 text-center border-t border-b border-slate-200">
+              <p className="text-sm font-medium text-slate-900">
                 Tidak ada agenda yang cocok
               </p>
-              <p className="text-xs text-slate-500">
-                Coba sesuaikan kata kunci pencarian atau pilih kategori lain.
+              <p className="text-xs text-slate-500 mt-1">
+                Ubah kata kunci atau pilih kategori lain.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {filteredEventsForList.map((item) => {
-                const theme = getCategoryTheme(item.kategori, item.tipe_hari);
-                const isMasukKhusus = item.tipe_hari === "masuk_khusus";
-                const isBuiltin = Boolean(item.is_builtin);
-
-                return (
-                  <div
-                    key={item.id || item.nama}
-                    className={`p-3.5 rounded-xl border space-y-2.5 bg-white ${theme.borderAccent} border-slate-200`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold border ${theme.badgeBg} ${theme.badgeText} ${theme.badgeBorder}`}
-                        >
-                          {isBuiltin
-                            ? "Nasional (SKB)"
-                            : isMasukKhusus
-                              ? "Masuk Khusus"
-                              : theme.label}
-                        </span>
-                        <h4 className="font-semibold text-sm text-slate-900 leading-snug break-words">
-                          {item.nama}
-                        </h4>
-                      </div>
-
-                      {isAdmin && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          {onEditEvent && (
-                            <button
-                              type="button"
-                              onClick={() => onEditEvent(item)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                              title="Edit Agenda"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {isBuiltin ? (
-                            <span
-                              className="p-1.5 rounded-lg text-slate-300 cursor-not-allowed inline-flex items-center"
-                              title="Libur resmi nasional otomatis."
-                            >
-                              <Lock className="w-3.5 h-3.5" />
-                            </span>
-                          ) : (
-                            onDeleteEvent && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteEvent(item)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                                title="Hapus Agenda"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Rentang Tanggal */}
-                    <div className="bg-slate-50 rounded-lg p-2 text-xs text-slate-600 flex items-center justify-between border border-slate-100">
-                      <div className="flex items-center gap-1.5">
-                        <CalendarIcon className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        <span className="font-medium text-slate-800">
-                          {item.tanggal_mulai === item.tanggal_selesai
-                            ? item.tanggal_mulai
-                            : `${item.tanggal_mulai} s/d ${item.tanggal_selesai}`}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-medium text-slate-500">
-                        {isMasukKhusus ? "Presensi Buka" : "Presensi Tutup"}
-                      </span>
-                    </div>
-
-                    {/* Keterangan */}
-                    {item.keterangan && (
-                      <p className="text-xs text-slate-500 line-clamp-2">
-                        {item.keterangan}
-                      </p>
-                    )}
-
-                    {/* Surat Edaran */}
-                    {item.lampiran_surat && onPreviewSurat && (
-                      <button
-                        type="button"
-                        onClick={() => onPreviewSurat(item)}
-                        className="w-full py-1.5 px-3 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>Lihat Surat Edaran Resmi</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            <ul className="divide-y divide-slate-200 border-t border-b border-slate-200">
+              {filteredEventsForList.map((item) => (
+                <li key={item.id || item.nama} className="py-4">
+                  <EventItem
+                    ev={item}
+                    isAdmin={isAdmin}
+                    clamp
+                    onEdit={onEditEvent ? () => onEditEvent(item) : undefined}
+                    onDelete={
+                      onDeleteEvent ? () => onDeleteEvent(item) : undefined
+                    }
+                    onPreview={
+                      onPreviewSurat ? () => onPreviewSurat(item) : undefined
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}
 
-      {/* MODAL DETAIL AGENDA TANGGAL (SAAT TANGGAL DIKLIK) */}
+      {/* Detail tanggal */}
       <Sheet
         isOpen={Boolean(selectedDateStr && selectedDateInfo)}
         onClose={() => setSelectedDateStr(null)}
@@ -1004,180 +977,76 @@ export function HolidayCalendarView({
         size="md"
       >
         {selectedDateInfo && (
-          <div className="flex flex-col h-full overflow-hidden">
-            {/* Header Modal Detail */}
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between shrink-0 bg-slate-50">
+          <div className="flex flex-col h-full overflow-hidden bg-white">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 shrink-0">
               <div className="min-w-0">
-                <h3 id="date-detail-title" className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                <h3
+                  id="date-detail-title"
+                  className="text-base font-semibold text-slate-900"
+                >
                   {selectedDateInfo.fullDateText}
                 </h3>
-                <p className="text-xs text-slate-500 truncate">
-                  Agenda & Operasional Sekolah
+                <p className="mt-1.5 flex items-center gap-2 text-sm font-medium text-slate-900">
+                  <span
+                    className={`w-2 h-2 rounded-full ${STATUS_DOT[selectedDateInfo.statusType]}`}
+                    aria-hidden
+                  />
+                  {selectedDateInfo.statusText}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5 pl-4">
+                  {selectedDateInfo.statusDesc}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedDateStr(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+                className={`${iconBtn} shrink-0`}
                 title="Tutup"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Status Operasional Banner */}
-            <div
-              className={`px-4 py-2.5 border-b text-xs flex items-center justify-between ${
-                selectedDateInfo.statusType === "libur"
-                  ? "bg-rose-50 text-rose-800 border-rose-200"
-                  : selectedDateInfo.statusType === "masuk_khusus"
-                    ? "bg-blue-50 text-blue-800 border-blue-200"
-                    : selectedDateInfo.statusType === "weekend"
-                      ? "bg-amber-50 text-amber-800 border-amber-200"
-                      : "bg-emerald-50 text-emerald-800 border-emerald-200"
-              }`}
-            >
-              <div>
-                <p className="font-semibold leading-tight">
-                  {selectedDateInfo.statusText}
-                </p>
-                <p className="text-[11px] opacity-80 leading-tight mt-0.5">
-                  {selectedDateInfo.statusDesc}
-                </p>
-              </div>
-            </div>
-
-            {/* Konten Agenda */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div className="flex-1 overflow-y-auto px-5">
               {selectedDateEvents.length > 0 ? (
-                selectedDateEvents.map((ev, evIdx) => {
-                  const theme = getCategoryTheme(ev.kategori, ev.tipe_hari);
-                  const isBuiltin = Boolean(ev.is_builtin);
-                  const isMasukKhusus = ev.tipe_hari === "masuk_khusus";
-
-                  return (
-                    <div
-                      key={ev.id || `${ev.nama}-${evIdx}`}
-                      className={`p-3.5 rounded-xl border space-y-2.5 bg-white ${theme.borderAccent} border-slate-200`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="space-y-1 min-w-0 flex-1">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold border ${theme.badgeBg} ${theme.badgeText} ${theme.badgeBorder}`}
-                          >
-                            {isBuiltin
-                              ? "Libur Nasional Resmi (SKB)"
-                              : isMasukKhusus
-                                ? "Masuk Khusus"
-                                : theme.label}
-                          </span>
-                          <h4 className="text-sm font-semibold text-slate-900 leading-snug break-words">
-                            {ev.nama}
-                          </h4>
-                        </div>
-
-                        {isAdmin && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            {onEditEvent && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedDateStr(null);
-                                  onEditEvent(ev);
-                                }}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                                title="Edit Agenda"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {isBuiltin ? (
-                              <span
-                                className="p-1.5 rounded-lg text-slate-300 inline-flex items-center cursor-not-allowed"
-                                title="Agenda otomatis dari SKB Menteri"
-                              >
-                                <Lock className="w-3.5 h-3.5" />
-                              </span>
-                            ) : (
-                              onDeleteEvent && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedDateStr(null);
-                                    onDeleteEvent(ev);
-                                  }}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                                  title="Hapus Agenda"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Periode Tanggal */}
-                      <div className="bg-slate-50 rounded-lg p-2 text-xs text-slate-600 flex items-center justify-between border border-slate-100">
-                        <div className="flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                          <span className="font-medium text-slate-800">
-                            {ev.tanggal_mulai === ev.tanggal_selesai
-                              ? ev.tanggal_mulai
-                              : `${ev.tanggal_mulai} s/d ${ev.tanggal_selesai}`}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-semibold text-slate-500">
-                          {isMasukKhusus ? "Presensi Buka" : "Presensi Tutup"}
-                        </span>
-                      </div>
-
-                      {/* Keterangan */}
-                      {ev.keterangan && (
-                        <p className="text-xs text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-100 leading-relaxed">
-                          {ev.keterangan}
-                        </p>
-                      )}
-
-                      {/* Tombol Surat Edaran */}
-                      {ev.lampiran_surat && onPreviewSurat && (
-                        <div className="pt-1 flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onPreviewSurat(ev)}
-                            className="flex-1 py-1.5 px-3 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>Lihat Surat Edaran Resmi</span>
-                          </button>
-                          <a
-                            href={ev.lampiran_surat}
-                            download
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
-                            title="Unduh Berkas Surat"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </a>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
+                <ul className="divide-y divide-slate-200">
+                  {selectedDateEvents.map((ev, evIdx) => (
+                    <li key={ev.id || `${ev.nama}-${evIdx}`} className="py-4">
+                      <EventItem
+                        ev={ev}
+                        isAdmin={isAdmin}
+                        onEdit={
+                          onEditEvent
+                            ? () => {
+                                setSelectedDateStr(null);
+                                onEditEvent(ev);
+                              }
+                            : undefined
+                        }
+                        onDelete={
+                          onDeleteEvent
+                            ? () => {
+                                setSelectedDateStr(null);
+                                onDeleteEvent(ev);
+                              }
+                            : undefined
+                        }
+                        onPreview={
+                          onPreviewSurat ? () => onPreviewSurat(ev) : undefined
+                        }
+                      />
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                <div className="py-8 px-4 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200 space-y-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-slate-200 text-slate-500 flex items-center justify-center mx-auto">
-                    <CalendarIcon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h5 className="text-xs sm:text-sm font-semibold text-slate-800">
-                      Tidak Ada Agenda Libur Terjadwal
-                    </h5>
-                    <p className="text-xs text-slate-500 max-w-xs mx-auto mt-0.5 leading-relaxed">
-                      Hari sekolah biasa atau akhir pekan tanpa penetapan libur khusus.
-                    </p>
-                  </div>
+                <div className="py-12 text-center">
+                  <p className="text-sm font-medium text-slate-900">
+                    Tidak ada agenda terjadwal
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto leading-relaxed">
+                    Hari sekolah biasa atau akhir pekan tanpa penetapan libur
+                    khusus.
+                  </p>
                   {isAdmin && onAddNewHoliday && (
                     <button
                       type="button"
@@ -1186,18 +1055,17 @@ export function HolidayCalendarView({
                         setSelectedDateStr(null);
                         onAddNewHoliday(dateToSet);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer"
+                      className="mt-5 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-slate-900 hover:bg-slate-700 text-white text-sm font-medium transition-colors cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Buat Agenda di Tanggal Ini</span>
+                      <Plus className="w-4 h-4" />
+                      Buat agenda di tanggal ini
                     </button>
                   )}
                 </div>
               )}
             </div>
 
-            {/* Footer Modal Detail */}
-            <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
               {isAdmin && onAddNewHoliday && selectedDateEvents.length > 0 ? (
                 <button
                   type="button"
@@ -1206,18 +1074,18 @@ export function HolidayCalendarView({
                     setSelectedDateStr(null);
                     onAddNewHoliday(dateToSet);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah Agenda Lain</span>
+                  <Plus className="w-4 h-4" />
+                  Tambah agenda lain
                 </button>
               ) : (
-                <div />
+                <span />
               )}
               <button
                 type="button"
                 onClick={() => setSelectedDateStr(null)}
-                className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold transition-colors cursor-pointer"
+                className="px-3.5 py-1.5 rounded-md border border-slate-300 hover:bg-slate-50 text-sm font-medium text-slate-800 transition-colors cursor-pointer"
               >
                 Tutup
               </button>

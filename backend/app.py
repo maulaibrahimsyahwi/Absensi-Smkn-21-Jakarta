@@ -173,7 +173,7 @@ def protect_sensitive_static_files():
             session_token = payload.get("session_token")
             fname = os.path.basename(norm_path)
 
-            if role in ["admin", "piket", "staf"]:
+            if role in ["admin", "piket", "staf", "perpus"]:
                 user_obj = User.query.get(user_id)
                 if not user_obj or not user_obj.active_session_token or not session_token or not secrets.compare_digest(str(session_token), str(user_obj.active_session_token)):
                     return jsonify({"success": False, "message": "Sesi tidak lagi aktif."}), 401
@@ -211,6 +211,58 @@ def protect_sensitive_static_files():
             return jsonify({"success": False, "message": "Peran tidak memiliki otorisasi."}), 403
         except Exception:
             return jsonify({"success": False, "message": "Token otorisasi tidak valid atau kedaluwarsa."}), 401
+
+
+# Middleware: Pemisahan Route & Pembatasan Khusus Akun Perpustakaan (role = 'perpus')
+@app.before_request
+def enforce_role_perpus_boundaries():
+    """
+    Membatasi hak akses akun khusus perpustakaan (role = 'perpus'):
+    Hanya diizinkan mengakses pemindaian wajah presensi perpustakaan, liveness detection,
+    log/rekap kunjungan perpustakaan, info sekolah, status libur, dan sesi akun pribadi.
+    Memblokir akses ke seluruh endpoint administratif (staf, siswa, backup, pjj, izin, piket, pelanggaran).
+    """
+    auth = request.headers.get("Authorization")
+    if not auth or not auth.strip().startswith("Bearer "):
+        return None
+
+    token = auth.strip().split(" ")[1]
+    try:
+        from utils.auth_middleware import decode_token
+        payload = decode_token(token)
+        role = str(payload.get("role", "")).strip().lower()
+        if role == 'perpus':
+            req_path = request.path.rstrip('/') or '/'
+            allowed_prefixes = (
+                '/api/verify_perpus',
+                '/api/rekap/perpus',
+                '/api/absensi_perpus',
+                '/api/detect_liveness',
+                '/api/detect_face',
+                '/api/presensi/status_today',
+                '/api/sekolah/lokasi',
+                '/api/hari_libur/status_today',
+                '/api/auth/verify_session',
+                '/api/auth/logout',
+                '/api/auth/change_password',
+                '/api/auth/profile',
+                '/api/realtime/pulse',
+                '/api/health',
+                '/static/'
+            )
+            is_allowed = any(req_path.startswith(prefix) for prefix in allowed_prefixes)
+            if not is_allowed:
+                return jsonify({
+                    "success": False,
+                    "status": "error",
+                    "error_code": "FORBIDDEN_ROLE_PERPUS",
+                    "message": "Akses ditolak: Akun Perpustakaan hanya diizinkan mengakses antarmuka dan data absensi perpustakaan.",
+                    "redirect": "/perpus"
+                }), 403
+    except Exception:
+        # Penanganan token invalid / expired diserahkan ke @token_required di level endpoint
+        pass
+    return None
 
 
 # Server Start Time untuk pelacakan Uptime
@@ -362,6 +414,7 @@ def internal_error(e):
         db.session.rollback()
     except Exception:
         pass
+    app.logger.error(f"Internal 500 error: {e}", exc_info=True)
     return jsonify({"success": False, "message": "Terjadi kesalahan internal server"}), 500
 
 

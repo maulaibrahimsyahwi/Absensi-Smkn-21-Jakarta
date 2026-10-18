@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { KeyRound, ChevronDown, ChevronUp } from "lucide-react";
 import TabUbahPassword from "./TabUbahPassword";
 import TabKeamanan2FA from "./TabKeamanan2FA";
+import TabIdleLock from "./TabIdleLock";
 import { AuthUser } from "../../types/auth";
 
 export interface TabKeamananProps {
@@ -17,9 +18,16 @@ export default function TabKeamanan({
 
   return (
     <div className="space-y-3 animate-in fade-in duration-200">
-      {/* 1. Ubah Kata Sandi (Posisi di Atas dengan Tombol Toggle Buka/Tutup) */}
+      {/* 1. Kunci Layar Otomatis (Posisi di Atas dengan Tombol Toggle Buka/Tutup) */}
+      <TabIdleLock />
+
+      {/* 2. Ubah Kata Sandi (Dengan Tombol Toggle Buka/Tutup) */}
       <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white space-y-4">
-        <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-slate-100">
+        <div
+          className={`flex items-center justify-between gap-3 ${
+            showChangePassword ? "pb-2.5 border-b border-slate-100" : ""
+          }`}
+        >
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
               <KeyRound className="w-5 h-5" />
@@ -43,6 +51,11 @@ export default function TabKeamanan({
                 ? "bg-slate-100 text-slate-700 hover:bg-slate-200"
                 : "bg-blue-50 text-blue-600 hover:bg-blue-100"
             }`}
+            aria-label={
+              showChangePassword
+                ? "Tutup formulir ubah kata sandi"
+                : "Buka formulir ubah kata sandi"
+            }
           >
             <span>
               {showChangePassword ? (
@@ -65,7 +78,7 @@ export default function TabKeamanan({
         ) : null}
       </div>
 
-      {/* 2. Status 2FA (Posisi di Bawah Ubah Kata Sandi) */}
+      {/* 3. Status 2FA (Posisi di Bawah Ubah Kata Sandi) */}
       <TabKeamanan2FA user={user} updateUserProfile={updateUserProfile} />
     </div>
   );

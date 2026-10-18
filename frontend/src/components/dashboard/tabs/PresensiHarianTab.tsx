@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Inbox, Clock, Laptop } from "lucide-react";
+import { Laptop } from "lucide-react";
 import { useTableSort } from "../../../hooks/useTableSort";
 import SortableTh from "../../ui/SortableTh";
 
@@ -20,6 +20,33 @@ interface PresensiHarianTabProps {
   periodeMode?: "bulan" | "tahun" | string;
   namaBulanTerpilih?: string;
   selectedTahun?: number;
+}
+
+// Status presensi ditandai titik kecil, bukan badge berwarna penuh.
+const getStatusDot = (status?: string) => {
+  const s = status || "";
+  if (s.includes("(PJJ)")) {
+    return s.includes("Terlambat") ? "bg-amber-500" : "bg-indigo-500";
+  }
+  if (s === "Tepat Waktu") return "bg-emerald-500";
+  if (s === "Terlambat") return "bg-amber-500";
+  if (s === "Sakit") return "bg-rose-500";
+  return "bg-blue-500";
+};
+
+function StatusLabel({ status }: { status?: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-slate-700">
+      <span
+        aria-hidden
+        className={`h-1.5 w-1.5 shrink-0 rounded-full ${getStatusDot(status)}`}
+      />
+      {status?.includes("(PJJ)") && (
+        <Laptop className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+      )}
+      <span>{status}</span>
+    </span>
+  );
 }
 
 export default function PresensiHarianTab({
@@ -45,97 +72,59 @@ export default function PresensiHarianTab({
     return paginatedHarian.length > 0 ? paginatedHarian : sorted;
   }, [sorted, startIndex, endIndex, paginatedHarian]);
 
-  const getStatusBadge = (status?: string) => {
-    const s = status || "";
-    if (s.includes("(PJJ)")) {
-      return s.includes("Terlambat")
-        ? "bg-amber-50 text-amber-800 border-amber-300"
-        : "bg-indigo-50 text-indigo-700 border-indigo-200";
-    }
-    if (s === "Tepat Waktu") {
-      return "bg-emerald-50 text-emerald-700 border-emerald-200";
-    }
-    if (s === "Terlambat") {
-      return "bg-amber-50 text-amber-700 border-amber-200";
-    }
-    if (s === "Sakit") {
-      return "bg-rose-50 text-rose-700 border-rose-200";
-    }
-    return "bg-blue-50 text-blue-700 border-blue-200";
-  };
-
   const sortProps = { sortKey, sortDir, onSort };
 
+  const empty = (
+    <div className="px-4 py-14 text-center">
+      <p className="text-sm font-medium text-slate-700">
+        Tidak ada data presensi harian
+      </p>
+      <p className="mt-0.5 text-xs text-slate-500">
+        Pada periode{" "}
+        {periodeMode === "bulan"
+          ? `${namaBulanTerpilih} ${selectedTahun}`
+          : `Tahun ${selectedTahun}`}
+        .
+      </p>
+    </div>
+  );
+
   return (
-    <div>
-      {/* 1. Mobile & Tablet Portrait Cards View (< lg) */}
-      <div className="divide-y divide-slate-100 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:p-3 lg:hidden">
+    <div className="w-full min-w-0 max-w-full">
+      {/* 1. Daftar (< md) */}
+      <div className="md:hidden w-full min-w-0 max-w-full">
         {filteredHarian.length === 0 ? (
-          <div className="col-span-2 py-12 text-center text-slate-400 p-4">
-            <Inbox className="w-10 h-10 text-slate-300 mx-auto mb-2 stroke-1" />
-            <p className="font-semibold text-slate-600 text-sm">
-              Tidak Ada Data Presensi Harian
-            </p>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Pada periode{" "}
-              {periodeMode === "bulan"
-                ? `${namaBulanTerpilih} ${selectedTahun}`
-                : `Tahun ${selectedTahun}`}
-              .
-            </p>
-          </div>
+          empty
         ) : (
-          displayList.map((item, index) => {
-            return (
-              <div
-                key={item.id || index}
-                className="p-4 hover:bg-slate-50/60 transition-colors bg-white md:rounded-2xl md:border md:border-slate-200"
-              >
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="min-w-0">
-                    <p className="font-bold text-slate-900 text-sm truncate">
+          <ul className="divide-y divide-slate-100">
+            {displayList.map((item, index) => (
+              <li key={item.id || index} className="px-3.5 py-3 sm:px-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-slate-900">
                       {item.nama}
                     </p>
-                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                      <span className="text-[11px] font-bold text-slate-700">
-                        {item.kelas}
-                      </span>
-                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {item.kelas}
+                    </p>
                   </div>
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${getStatusBadge(
-                      item.status,
-                    )}`}
-                  >
-                    {item.status?.includes("(PJJ)") && (
-                      <Laptop className="w-3 h-3 text-indigo-600 shrink-0" />
-                    )}
-                    <span>{item.status}</span>
-                  </span>
+                  <StatusLabel status={item.status} />
                 </div>
-
-                <div className="flex items-center text-slate-400 text-xs gap-1.5 pt-1.5 border-t border-slate-100">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="text-slate-600 font-medium">
-                    {item.waktu}
-                  </span>
-                </div>
-              </div>
-            );
-          })
+                <p className="mt-2 font-mono text-xs tabular-nums text-slate-500">
+                  {item.waktu}
+                </p>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
-      {/* 2. Desktop Table View (>= lg) */}
-      <div className="hidden max-h-[calc(100dvh-18rem)] overflow-auto lg:block">
-        <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[580px]">
+      {/* 2. Tabel (>= md) */}
+      <div className="hidden w-full min-w-0 max-w-full overflow-x-auto scroll-touch md:block">
+        <table className="w-full min-w-[580px] border-collapse text-left text-sm">
           <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_rgb(226,232,240)]">
-            <tr className="border-b border-slate-200 bg-slate-50">
-              <SortableTh
-                label="Waktu Presensi"
-                field="waktu"
-                {...sortProps}
-              />
+            <tr>
+              <SortableTh label="Waktu Presensi" field="waktu" {...sortProps} />
               <SortableTh label="Nama Siswa" field="nama" {...sortProps} />
               <SortableTh label="Kelas" field="kelas" {...sortProps} />
               <SortableTh
@@ -148,51 +137,26 @@ export default function PresensiHarianTab({
           <tbody className="divide-y divide-slate-100">
             {filteredHarian.length === 0 ? (
               <tr>
-                <td colSpan={4} className="py-12 text-center text-slate-400">
-                  <Inbox className="w-10 h-10 text-slate-300 mx-auto mb-2 stroke-1" />
-                  <p className="font-semibold text-slate-600 text-sm">
-                    Tidak Ada Data Presensi Harian
-                  </p>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Pada periode{" "}
-                    {periodeMode === "bulan"
-                      ? `${namaBulanTerpilih} ${selectedTahun}`
-                      : `Tahun ${selectedTahun}`}
-                    .
-                  </p>
-                </td>
+                <td colSpan={4}>{empty}</td>
               </tr>
             ) : (
-              displayList.map((item, index) => {
-                return (
-                  <tr
-                    key={item.id || index}
-                    className="hover:bg-slate-50/70 transition-colors"
-                  >
-                    <td className="py-3.5 px-6 font-mono text-slate-500 whitespace-nowrap">
-                      {item.waktu}
-                    </td>
-                    <td className="py-3.5 px-6 font-bold text-slate-900">
-                      {item.nama}
-                    </td>
-                    <td className="py-3.5 px-6 text-slate-600 font-medium">
-                      {item.kelas}
-                    </td>
-                    <td className="py-3.5 px-6">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${getStatusBadge(
-                          item.status,
-                        )}`}
-                      >
-                        {item.status?.includes("(PJJ)") && (
-                          <Laptop className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                        )}
-                        <span>{item.status}</span>
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })
+              displayList.map((item, index) => (
+                <tr
+                  key={item.id || index}
+                  className="transition-colors hover:bg-slate-50/70"
+                >
+                  <td className="whitespace-nowrap px-6 py-3 font-mono text-xs tabular-nums text-slate-500">
+                    {item.waktu}
+                  </td>
+                  <td className="px-6 py-3 font-medium text-slate-900">
+                    {item.nama}
+                  </td>
+                  <td className="px-6 py-3 text-slate-600">{item.kelas}</td>
+                  <td className="px-6 py-3">
+                    <StatusLabel status={item.status} />
+                  </td>
+                </tr>
+              ))
             )}
           </tbody>
         </table>

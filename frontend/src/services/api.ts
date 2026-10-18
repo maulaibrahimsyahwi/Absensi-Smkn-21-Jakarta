@@ -38,12 +38,18 @@ const api: AxiosInstance = axios.create({
   timeout: 30000,
 });
 
-// Otomatis sertakan token JWT kriptografis pada setiap request
+// Otomatis sertakan token JWT kriptografis dan identitas perangkat pada setiap request
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   try {
     const token = localStorage.getItem("smkn21_auth_token");
     if (token) {
       config.headers.set("Authorization", `Bearer ${token}`);
+    }
+    const perpusDeviceId = localStorage.getItem("perpus_device_id");
+    const generalDeviceId = localStorage.getItem("smkn21_device_id");
+    const activeDeviceId = perpusDeviceId || generalDeviceId;
+    if (activeDeviceId) {
+      config.headers.set("X-Device-ID", activeDeviceId);
     }
   } catch (_e) {
     // Ignore localStorage error

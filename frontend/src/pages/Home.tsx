@@ -32,6 +32,10 @@ export default function Home() {
     return <Navigate to="/portal-piket" replace />;
   }
 
+  if (role === "perpus") {
+    return <Navigate to="/perpus" replace />;
+  }
+
   // Role Admin
   return <Navigate to="/portal-admin" replace />;
 }

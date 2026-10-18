@@ -1,7 +1,7 @@
 import json
 import time as time_module
 from datetime import datetime, time, date, timedelta, timezone
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 from sqlalchemy.exc import IntegrityError
 from config import SEKOLAH_LATITUDE, SEKOLAH_LONGITUDE, MAX_RADIUS_SEKOLAH, SEKOLAH_POLYGON, SEKOLAH_INFO, WAKTU_MULAI_MASUK, WAKTU_BATAS_MASUK
 from models import db, Siswa, AbsensiHarian, AbsensiPerpustakaan, PengaturanJadwal
@@ -379,16 +379,16 @@ def verify_harian():
 
         # Ambil sampel biometrik wajah khusus siswa ini dari cache RAM terdekripsi (<0.01ms)
         encodings, is_medical_exempt = get_student_decrypted_encodings(expected_siswa_id)
-        if not encodings and not is_medical_exempt:
+        if (encodings is None or len(encodings) == 0) and not is_medical_exempt:
             return jsonify({
                 "success": False,
                 "message": f"Presensi ditolak: Akun Anda ({target_siswa.nama}) belum terdaftar biometrik wajah resmi. Perekaman biometrik wajah wajib dilakukan melalui Administrator / Tata Usaha Sekolah terlebih dahulu."
             }), 403
-        siswa_ids = [expected_siswa_id] * len(encodings)
+        siswa_ids = [expected_siswa_id] * len(encodings) if encodings is not None else []
     else:
         # 2. Mode Kiosk / Guru Piket (Pemindaian seluruh siswa aktif)
         encodings, siswa_ids = get_flattened_known_faces()
-        if not encodings:
+        if encodings is None or len(encodings) == 0:
             return jsonify({"success": False, "message": "Belum ada data wajah siswa yang terdaftar di sistem."}), 400
 
     target_siswa_info = {
@@ -405,7 +405,8 @@ def verify_harian():
     db.session.remove()
 
     try:
-        result = verify_face(image_data, encodings, siswa_ids) if encodings else {"success": False, "message": "Biometrik wajah dibypass"}
+        has_encodings = encodings is not None and len(encodings) > 0
+        result = verify_face(image_data, encodings, siswa_ids) if has_encodings else {"success": False, "message": "Biometrik wajah dibypass"}
         medical_bypass_applied = False
 
         # Pengecualian Medis Khusus Biometrik (Medical Exemption Pass)
@@ -631,7 +632,7 @@ def verify_perpus():
             }), 403
     
     encodings, siswa_ids = get_flattened_known_faces()
-    if not encodings:
+    if encodings is None or len(encodings) == 0:
         return jsonify({"success": False, "message": "Belum ada data wajah siswa yang terdaftar di sistem."}), 400
         
     try:
@@ -680,8 +681,9 @@ def verify_perpus():
         else:
             return jsonify(result), 400
     except Exception as e:
+        current_app.logger.error(f"Error in verify_perpus: {e}", exc_info=True)
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return jsonify({"success": False, "message": f"Gagal memproses presensi perpustakaan: {str(e)}"}), 500
 
 
 @presensi_bp.route('/api/sekolah/lokasi', methods=['GET'])

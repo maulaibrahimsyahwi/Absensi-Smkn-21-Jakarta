@@ -2,20 +2,21 @@ import React, { useState, useEffect } from "react";
 import api from "../../../services/api";
 import { SkeletonTable } from "../../common/Skeleton";
 import {
-  Users,
   UserPlus,
   KeyRound,
-  PenLine,
   Trash2,
   Edit,
   AlertCircle,
   Search,
+  RotateCcw,
 } from "lucide-react";
 import { useRealtimeSubscription } from "../../../services/realtimeService";
 import Sheet, { SheetHeader, SheetBody, SheetFooter } from "../../ui/Sheet";
 import Button from "../../ui/Button";
 import SortableTh from "../../ui/SortableTh";
 import ToastNotification from "../../common/ToastNotification";
+import CustomDropdown from "../../CustomDropdown";
+import ConfirmSheet from "../../ui/ConfirmSheet";
 
 export interface StafItem {
   id: number;
@@ -23,6 +24,8 @@ export interface StafItem {
   username: string;
   role: string;
   has_signature?: boolean;
+  active_device_id?: string | null;
+  last_active_at?: string | null;
   created_at?: string;
   [key: string]: unknown;
 }
@@ -45,6 +48,7 @@ export default function ManajemenPiketTab() {
   const [addNama, setAddNama] = useState("");
   const [addUsername, setAddUsername] = useState("");
   const [addPassword, setAddPassword] = useState("");
+  const [addRole, setAddRole] = useState("piket");
   const [addLoading, setAddLoading] = useState(false);
   const [addError, setAddError] = useState("");
 
@@ -53,6 +57,7 @@ export default function ManajemenPiketTab() {
   const [editNama, setEditNama] = useState("");
   const [editUsername, setEditUsername] = useState("");
   const [editPassword, setEditPassword] = useState("");
+  const [editRole, setEditRole] = useState("piket");
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState("");
 
@@ -70,6 +75,40 @@ export default function ManajemenPiketTab() {
   // Modal State: Konfirmasi Hapus
   const [deletingStaf, setDeletingStaf] = useState<StafItem | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+
+  // State: Reset Kunci Perangkat Perpustakaan
+  const [resetDeviceLoading, setResetDeviceLoading] = useState(false);
+  const [resetDeviceStaf, setResetDeviceStaf] = useState<StafItem | null>(null);
+  const [showResetPerpusAllConfirm, setShowResetPerpusAllConfirm] = useState(false);
+
+  const handleResetPerpusDevice = async (userId?: number) => {
+    setResetDeviceLoading(true);
+    try {
+      const res = await api.post(
+        "/admin/perpus/reset-device",
+        userId ? { user_id: userId } : {},
+      );
+      if (res.data && (res.data.success || res.data.status === "success")) {
+        showNotification(
+          "success",
+          res.data.message || "Kunci perangkat perpustakaan berhasil direset.",
+        );
+        fetchStafList();
+      } else {
+        showNotification(
+          "error",
+          res.data?.message || "Gagal mereset kunci perangkat.",
+        );
+      }
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || "Gagal mereset kunci perangkat perpustakaan.";
+      showNotification("error", msg);
+    } finally {
+      setResetDeviceLoading(false);
+    }
+  };
 
   const fetchStafList = async () => {
     setLoading(true);
@@ -172,36 +211,38 @@ export default function ManajemenPiketTab() {
           nama: addNama.trim(),
           username: nipValue,
           password: finalPassword,
-          role: "piket",
+          role: addRole,
         },
       );
       if (res.data && res.data.success) {
         showNotification(
           "success",
-          res.data.message || "Akun Guru Piket berhasil ditambahkan!",
+          res.data.message || "Akun staf berhasil ditambahkan!",
         );
         setShowAddModal(false);
         setAddNama("");
         setAddUsername("");
         setAddPassword("");
+        setAddRole("piket");
         fetchStafList();
       }
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message || "Gagal menambahkan akun guru piket.";
+          ?.message || "Gagal menambahkan akun staf.";
       setAddError(msg);
     } finally {
       setAddLoading(false);
     }
   };
 
-  // Handle Edit Guru Piket
+  // Handle Edit Guru Piket / Staf
   const handleOpenEdit = (staf: StafItem) => {
     setEditingStaf(staf);
     setEditNama(staf.nama);
     setEditUsername(staf.username);
     setEditPassword("");
+    setEditRole(staf.role || "piket");
     setEditError("");
   };
 
@@ -215,6 +256,7 @@ export default function ManajemenPiketTab() {
       const payload: Record<string, string> = {
         nama: editNama.trim(),
         username: editUsername.trim(),
+        role: editRole,
       };
       if (editPassword.trim()) {
         payload.password = editPassword.trim();
@@ -343,29 +385,114 @@ export default function ManajemenPiketTab() {
     }
   };
 
+  const ROLE_META: Record<string, { label: string; dot: string }> = {
+    admin: { label: "Admin", dot: "bg-violet-500" },
+    perpus: { label: "Perpus", dot: "bg-amber-500" },
+    piket: { label: "Guru Piket", dot: "bg-emerald-500" },
+  };
+  const roleMeta = (role: string) => ROLE_META[role] ?? ROLE_META.piket;
+
+  const inputCls =
+    "w-full min-h-11 rounded-md border border-slate-200 bg-white px-3 text-sm placeholder:text-slate-400 focus:border-slate-900 focus:outline-hidden disabled:bg-slate-50 disabled:text-slate-500";
+  const labelCls = "mb-1 block text-xs font-medium text-slate-600";
+  const errorCls =
+    "flex items-center gap-2 rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700";
+  const rowBtn =
+    "inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer";
+  const iconBtn =
+    "grid h-9 w-9 place-items-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 cursor-pointer";
+
+  const renderRole = (staf: StafItem) => {
+    const meta = roleMeta(staf.role);
+    return (
+      <span className="inline-flex flex-col items-start gap-1">
+        <span className="inline-flex items-center gap-1.5 text-sm text-slate-700">
+          <span
+            aria-hidden
+            className={`h-1.5 w-1.5 rounded-full ${meta.dot}`}
+          />
+          {meta.label}
+        </span>
+        {staf.role === "perpus" && (
+          <span
+            className="text-xs text-slate-500"
+            title={
+              staf.active_device_id
+                ? `Terkunci pada Device ID: ${staf.active_device_id}`
+                : undefined
+            }
+          >
+            {staf.active_device_id ? "Terkunci di perangkat" : "Siap terhubung"}
+          </span>
+        )}
+      </span>
+    );
+  };
+
+  const renderSignature = (staf: StafItem, isPrimaryAdmin: boolean) =>
+    staf.has_signature ? (
+      <span className="inline-flex items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 text-sm text-slate-700">
+          <span
+            aria-hidden
+            className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+          />
+          Tersedia
+        </span>
+        {!isPrimaryAdmin && (
+          <button
+            type="button"
+            onClick={() => handleOpenResetSignature(staf)}
+            title="Reset tanda tangan agar guru dapat menandatangani ulang"
+            className="text-xs text-slate-400 underline decoration-slate-300 underline-offset-4 transition-colors hover:text-rose-600 hover:decoration-rose-300 cursor-pointer"
+          >
+            Reset
+          </button>
+        )}
+      </span>
+    ) : (
+      <span className="inline-flex items-center gap-1.5 text-sm text-slate-700">
+        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+        Belum dibuat
+      </span>
+    );
+
+  const confirmResetDevice = (staf: StafItem) => {
+    setResetDeviceStaf(staf);
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Toast Notifikasi Melayang */}
       <ToastNotification
         notification={notification}
         onClose={() => setNotification(null)}
       />
 
-      {/* Header Info & Action Card */}
-      <div className="bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-800 rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute right-0 top-0 w-80 h-80 bg-white/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 relative z-10">
+      {/* Judul, aksi, ringkasan */}
+      <div className="space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="text-base sm:text-lg font-black tracking-tight">
-              Manajemen Akun Guru Piket
+            <h3 className="text-base font-semibold text-slate-900">
+              Manajemen akun guru piket
             </h3>
-            <p className="text-xs text-blue-200">SMKN 21 Jakarta</p>
+            <p className="text-sm text-slate-500">SMKN 21 Jakarta</p>
           </div>
 
-          <div className="shrink-0">
-            <Button
-              variant="outline"
-              icon={<UserPlus className="w-4 h-4 text-blue-600" />}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowResetPerpusAllConfirm(true)}
+              disabled={resetDeviceLoading}
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            >
+              <RotateCcw
+                className={`h-4 w-4 text-slate-500 ${resetDeviceLoading ? "animate-spin" : ""}`}
+              />
+              Reset perangkat perpus
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setAddNama("");
                 setAddUsername("");
@@ -373,192 +500,172 @@ export default function ManajemenPiketTab() {
                 setAddError("");
                 setShowAddModal(true);
               }}
-              className="bg-white text-blue-700 hover:bg-blue-50 border-white shadow-md font-bold w-full sm:w-auto"
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 cursor-pointer"
             >
-              Tambah Guru Piket
-            </Button>
+              <UserPlus className="h-4 w-4" />
+              Tambah guru piket
+            </button>
           </div>
         </div>
 
-        {/* 3 Metrik Cepat Staf */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-4 sm:mt-5 pt-3.5 sm:pt-4 border-t border-white/10">
-          <div className="bg-white/10 rounded-xl sm:rounded-2xl p-2.5 sm:p-3 border border-white/10 backdrop-blur-xs min-w-0">
-            <span className="text-[10px] sm:text-[11px] text-blue-200 block font-medium truncate">
-              Total Piket
-            </span>
-            <span className="text-sm sm:text-xl font-black text-white truncate block">
-              {totalGuruPiket} Akun
-            </span>
-          </div>
-
-          <div className="bg-white/10 rounded-xl sm:rounded-2xl p-2.5 sm:p-3 border border-white/10 backdrop-blur-xs min-w-0">
-            <span className="text-[10px] sm:text-[11px] text-emerald-300 block font-medium truncate">
-              TTD Aktif
-            </span>
-            <span className="text-sm sm:text-xl font-black text-white truncate block">
-              {guruDenganTtd} Guru
-            </span>
-          </div>
-
-          <div className="bg-white/10 rounded-xl sm:rounded-2xl p-2.5 sm:p-3 border border-white/10 backdrop-blur-xs min-w-0">
-            <span className="text-[10px] sm:text-[11px] text-amber-200 block font-medium truncate">
-              Belum TTD
-            </span>
-            <span className="text-sm sm:text-xl font-black text-white truncate block">
-              {totalGuruPiket - guruDenganTtd} Guru
-            </span>
-          </div>
-        </div>
+        <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200">
+          {[
+            {
+              l: "Total piket",
+              v: `${totalGuruPiket} akun`,
+              dot: "bg-slate-400",
+            },
+            {
+              l: "TTD aktif",
+              v: `${guruDenganTtd} guru`,
+              dot: "bg-emerald-500",
+            },
+            {
+              l: "Belum TTD",
+              v: `${totalGuruPiket - guruDenganTtd} guru`,
+              dot: "bg-amber-500",
+            },
+          ].map((m) => (
+            <div key={m.l} className="min-w-0 bg-white p-3 sm:p-4">
+              <dt className="flex items-center gap-1.5 text-xs text-slate-500">
+                <span
+                  aria-hidden
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${m.dot}`}
+                />
+                <span className="truncate">{m.l}</span>
+              </dt>
+              <dd className="mt-1 truncate text-lg font-semibold tabular-nums text-slate-900 sm:text-xl">
+                {m.v}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
 
-      {/* Toolbar Pencarian */}
-      <div className="flex items-center justify-between gap-3 bg-white p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Cari nama guru atau username/NIP..."
-            className="w-full text-xs sm:text-sm pl-9 pr-4 min-h-11 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
+      {/* Pencarian */}
+      <div className="relative max-w-md">
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          type="text"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="Cari nama guru atau username/NIP…"
+          className="min-h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 text-sm placeholder:text-slate-400 focus:border-slate-900 focus:outline-hidden"
+        />
       </div>
 
-      {/* Tabel & Kartu Data Staf / Guru Piket */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden min-h-[380px]">
+      {/* Daftar akun */}
+      <div className="min-h-[380px] overflow-hidden rounded-lg border border-slate-200 bg-white">
         {loading ? (
           <SkeletonTable rows={4} cols={6} className="min-h-[380px]" />
         ) : filteredStaf.length === 0 ? (
-          <div className="py-16 min-h-[380px] flex flex-col items-center justify-center text-center text-slate-400 p-4">
-            <Users className="w-10 h-10 text-slate-300 mx-auto mb-2 stroke-1" />
-            <p className="font-bold text-slate-700 text-sm">
-              Tidak Ada Akun Guru Piket
+          <div className="flex min-h-[380px] flex-col items-center justify-center p-4 text-center">
+            <p className="text-sm font-medium text-slate-700">
+              Tidak ada akun guru piket
             </p>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="mt-1 text-xs text-slate-500">
               {searchTerm
-                ? "Tidak ada akun yang sesuai dengan pencarian"
-                : "Belum ada akun guru piket yang ditambahkan"}
+                ? "Tidak ada akun yang sesuai dengan pencarian."
+                : "Belum ada akun guru piket yang ditambahkan."}
             </p>
           </div>
         ) : (
           <>
-            {/* 1. Mobile & Tablet Cards View (< lg) */}
-            <div className="divide-y divide-slate-100 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 lg:hidden p-0 md:p-3">
+            {/* 1. Daftar (< lg) */}
+            <ul className="divide-y divide-slate-100 lg:hidden">
               {sortedStaf.map((staf) => {
                 const isPrimaryAdmin =
                   staf.username === "admin" || staf.role === "admin";
                 return (
-                  <div
-                    key={staf.id}
-                    className="p-3.5 hover:bg-slate-50/60 transition-colors space-y-2.5 md:rounded-2xl md:border md:border-slate-200/80 md:bg-white"
-                  >
-                    {/* Baris Atas: Avatar, Nama, dan Badge Peran */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                  <li key={staf.id} className="space-y-3 px-4 py-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
+                          className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${
                             isPrimaryAdmin
-                              ? "bg-purple-100 text-purple-700"
-                              : "bg-blue-100 text-blue-700"
+                              ? "bg-slate-900 text-white"
+                              : "bg-slate-100 text-slate-600"
                           }`}
                         >
                           {staf.nama.charAt(0).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <p className="font-bold text-slate-800 text-sm truncate">
+                          <p className="truncate text-sm font-medium text-slate-900">
                             {staf.nama}
                           </p>
-                          <p className="font-mono text-[11px] text-slate-500 font-semibold">
-                            NIP: {staf.username}
+                          <p className="font-mono text-xs text-slate-500">
+                            NIP {staf.username}
                           </p>
                         </div>
                       </div>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${
-                          isPrimaryAdmin
-                            ? "bg-purple-100 text-purple-700 border border-purple-200"
-                            : "bg-emerald-100 text-emerald-700 border border-emerald-200"
-                        }`}
-                      >
-                        {isPrimaryAdmin ? "Admin" : "Guru Piket"}
-                      </span>
+                      {renderRole(staf)}
                     </div>
 
-                    {/* Status Tanda Tangan & Tanggal */}
-                    <div className="flex items-center justify-between gap-2 text-[11px] bg-slate-50/80 p-2 rounded-xl border border-slate-100">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-slate-400">TTD:</span>
-                        {staf.has_signature ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="inline-flex items-center text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                              Tersedia
-                            </span>
-                            {!isPrimaryAdmin && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenResetSignature(staf)}
-                                className="text-[10px] text-slate-400 hover:text-rose-600 font-semibold underline cursor-pointer"
-                              >
-                                Reset
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-[10px] text-amber-600 font-semibold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                            Belum Dibuat
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-slate-400 text-[10px]">
+                    <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1.5 text-xs">
+                      <dt className="text-slate-500">Tanda tangan</dt>
+                      <dd className="justify-self-end">
+                        {renderSignature(staf, isPrimaryAdmin)}
+                      </dd>
+                      <dt className="text-slate-500">Terdaftar</dt>
+                      <dd className="text-right text-slate-700">
                         {staf.created_at || "Bawaan"}
-                      </span>
-                    </div>
+                      </dd>
+                    </dl>
 
-                    {/* Tombol Aksi Mobile */}
-                    <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100">
-                      <Button
-                        size="sm"
-                        variant="soft"
-                        icon={<Edit className="w-3.5 h-3.5 text-blue-700" />}
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-3">
+                      <button
+                        type="button"
                         onClick={() => handleOpenEdit(staf)}
+                        className={rowBtn}
                       >
+                        <Edit className="h-3.5 w-3.5" />
                         Edit
-                      </Button>
+                      </button>
 
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        icon={<KeyRound className="w-3.5 h-3.5 text-amber-700" />}
+                      {staf.role === "perpus" && (
+                        <button
+                          type="button"
+                          onClick={() => confirmResetDevice(staf)}
+                          className={rowBtn}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Reset device
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
                         onClick={() => {
                           setResetStaf(staf);
                           setResetNewPass(staf.username);
                         }}
+                        className={rowBtn}
                       >
-                        Reset Pass
-                      </Button>
+                        <KeyRound className="h-3.5 w-3.5" />
+                        Reset sandi
+                      </button>
 
                       {!isPrimaryAdmin && (
-                        <Button
-                          size="sm"
-                          variant="dangerSoft"
-                          icon={<Trash2 className="w-3.5 h-3.5" />}
+                        <button
+                          type="button"
                           onClick={() => setDeletingStaf(staf)}
+                          className={`${rowBtn} text-rose-600 hover:bg-rose-50`}
                         >
+                          <Trash2 className="h-3.5 w-3.5" />
                           Hapus
-                        </Button>
+                        </button>
                       )}
                     </div>
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
 
-            {/* 2. Desktop Table View (>= lg) */}
-            <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[680px]">
+            {/* 2. Tabel (>= lg) */}
+            <div className="hidden w-full min-w-0 max-w-full overflow-x-auto lg:block">
+              <table className="w-full min-w-[680px] border-collapse text-left">
                 <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  <tr className="border-b border-slate-200 bg-slate-50">
                     <SortableTh
                       label="Nama Lengkap & Gelar"
                       field="nama"
@@ -594,102 +701,75 @@ export default function ManajemenPiketTab() {
                       sortDir={sortDirection}
                       onSort={handleSort}
                     />
-                    <th className="py-3 px-4 text-center font-bold text-[11px] text-slate-600 uppercase tracking-wider">
-                      Aksi Manajemen
+                    <th className="px-4 py-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Aksi
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
+                <tbody className="divide-y divide-slate-100 text-sm">
                   {sortedStaf.map((staf) => {
                     const isPrimaryAdmin =
                       staf.username === "admin" || staf.role === "admin";
                     return (
                       <tr
                         key={staf.id}
-                        className="hover:bg-slate-50/60 transition-colors"
+                        className="transition-colors hover:bg-slate-50/70"
                       >
-                        {/* Nama Guru */}
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-2.5">
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
                             <div
-                              className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs ${
+                              className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-semibold ${
                                 isPrimaryAdmin
-                                  ? "bg-purple-100 text-purple-700"
-                                  : "bg-blue-100 text-blue-700"
+                                  ? "bg-slate-900 text-white"
+                                  : "bg-slate-100 text-slate-600"
                               }`}
                             >
                               {staf.nama.charAt(0).toUpperCase()}
                             </div>
-                            <div>
-                              <p className="font-bold text-slate-800">
-                                {staf.nama}
-                              </p>
-                            </div>
+                            <p className="font-medium text-slate-900">
+                              {staf.nama}
+                            </p>
                           </div>
                         </td>
 
-                        {/* Username / NIP */}
-                        <td className="py-3 px-4 font-mono font-semibold text-slate-700">
+                        <td className="px-4 py-3 font-mono text-xs text-slate-600">
                           {staf.username}
                         </td>
 
-                        {/* Peran */}
-                        <td className="py-3 px-4">
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                              isPrimaryAdmin
-                                ? "bg-purple-100 text-purple-700 border border-purple-200"
-                                : "bg-emerald-100 text-emerald-700 border border-emerald-200"
-                            }`}
-                          >
-                            {isPrimaryAdmin ? "Admin" : "Guru Piket"}
-                          </span>
+                        <td className="px-4 py-3">{renderRole(staf)}</td>
+
+                        <td className="px-4 py-3">
+                          {renderSignature(staf, isPrimaryAdmin)}
                         </td>
 
-                        {/* Status Tanda Tangan Digital */}
-                        <td className="py-3 px-4">
-                          {staf.has_signature ? (
-                            <div className="flex items-center gap-2">
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                <span>Tersedia</span>
-                              </span>
-                              {!isPrimaryAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenResetSignature(staf)}
-                                  title="Reset tanda tangan agar guru dapat menandatangani ulang"
-                                  className="text-[10px] text-slate-400 hover:text-rose-600 font-semibold underline cursor-pointer"
-                                >
-                                  Reset TTD
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-[11px] text-amber-600 font-semibold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                              Belum Dibuat
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Tanggal Terdaftar */}
-                        <td className="py-3 px-4 text-slate-500 text-[11px]">
+                        <td className="px-4 py-3 text-xs text-slate-500">
                           {staf.created_at || "Bawaan Sistem"}
                         </td>
 
-                        {/* Tombol Aksi */}
-                        <td className="py-3 px-4 text-center">
-                          <div className="inline-flex items-center gap-1.5">
-                            {/* Edit Data */}
+                        <td className="px-4 py-3 text-center">
+                          <div className="inline-flex items-center gap-0.5">
+                            {staf.role === "perpus" && (
+                              <button
+                                type="button"
+                                onClick={() => confirmResetDevice(staf)}
+                                title="Reset Kunci Perangkat Kiosk Perpustakaan"
+                                aria-label={`Reset perangkat ${staf.nama}`}
+                                className={iconBtn}
+                              >
+                                <RotateCcw className="h-4 w-4" />
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={() => handleOpenEdit(staf)}
                               title="Edit nama / username"
-                              className="press grid h-9 w-9 place-items-center rounded-xl text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer border border-transparent hover:border-blue-100"
+                              aria-label={`Edit ${staf.nama}`}
+                              className={iconBtn}
                             >
-                              <Edit className="w-4 h-4" />
+                              <Edit className="h-4 w-4" />
                             </button>
 
-                            {/* Reset Kata Sandi */}
                             <button
                               type="button"
                               onClick={() => {
@@ -697,20 +777,21 @@ export default function ManajemenPiketTab() {
                                 setResetNewPass(staf.username);
                               }}
                               title="Reset Kata Sandi Akun"
-                              className="press grid h-9 w-9 place-items-center rounded-xl text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition-colors cursor-pointer border border-transparent hover:border-amber-100"
+                              aria-label={`Reset kata sandi ${staf.nama}`}
+                              className={iconBtn}
                             >
-                              <KeyRound className="w-4 h-4" />
+                              <KeyRound className="h-4 w-4" />
                             </button>
 
-                            {/* Hapus */}
                             {!isPrimaryAdmin && (
                               <button
                                 type="button"
                                 onClick={() => setDeletingStaf(staf)}
                                 title="Hapus Akun Guru Piket"
-                                className="press grid h-9 w-9 place-items-center rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer border border-transparent hover:border-rose-100"
+                                aria-label={`Hapus ${staf.nama}`}
+                                className={`${iconBtn} text-slate-400 hover:bg-rose-50 hover:text-rose-600`}
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Trash2 className="h-4 w-4" />
                               </button>
                             )}
                           </div>
@@ -725,7 +806,7 @@ export default function ManajemenPiketTab() {
         )}
       </div>
 
-      {/* ================= MODAL TAMBAH GURU PIKET ================= */}
+      {/* ================= TAMBAH GURU PIKET ================= */}
       <Sheet
         isOpen={showAddModal}
         onClose={() => setShowAddModal(false)}
@@ -740,17 +821,17 @@ export default function ManajemenPiketTab() {
         />
         <form onSubmit={handleCreateStaf}>
           <SheetBody>
-            <div className="space-y-3 pt-1">
+            <div className="space-y-4 pt-1">
               {addError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                <div className={errorCls}>
+                  <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>{addError}</span>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nama Lengkap Beserta Gelar{" "}
+                <label className={labelCls}>
+                  Nama lengkap beserta gelar{" "}
                   <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -758,14 +839,14 @@ export default function ManajemenPiketTab() {
                   value={addNama}
                   onChange={(e) => setAddNama(e.target.value)}
                   placeholder="Contoh: Drs. H. Mulyadi, M.Pd"
-                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 min-h-11 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  className={inputCls}
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  NIP Guru (Nomor Induk Pegawai){" "}
+                <label className={labelCls}>
+                  NIP guru (Nomor Induk Pegawai){" "}
                   <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -776,15 +857,13 @@ export default function ManajemenPiketTab() {
                     if (!addPassword) setAddPassword(e.target.value);
                   }}
                   placeholder="Contoh: 197805122005011002"
-                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 min-h-11 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono"
+                  className={`${inputCls} font-mono`}
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Kata Sandi Awal
-                </label>
+                <label className={labelCls}>Kata sandi awal</label>
                 <input
                   type="text"
                   value={addPassword}
@@ -794,33 +873,48 @@ export default function ManajemenPiketTab() {
                       ? `Otomatis sama: ${addUsername}`
                       : "Otomatis sama dengan NIP"
                   }
-                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 min-h-11 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono"
+                  className={`${inputCls} font-mono`}
                 />
-                <p className="text-[11px] text-blue-600 mt-1 font-medium">
-                  * Kata sandi awal otomatis sama seperti NIP guru jika dikosongkan
+                <p className="mt-1 text-xs text-slate-500">
+                  Jika dikosongkan, kata sandi awal otomatis sama dengan NIP.
                 </p>
+              </div>
+
+              <div>
+                <label className={labelCls}>Peran / wewenang akses</label>
+                <CustomDropdown
+                  value={addRole}
+                  onChange={(val) => setAddRole(String(val))}
+                  options={[
+                    {
+                      value: "piket",
+                      label: "Guru Piket (Presensi & Izin Masuk/Keluar)",
+                    },
+                    {
+                      value: "perpus",
+                      label: "Petugas Perpustakaan (Kiosk Scan Wajah Perpus)",
+                    },
+                    {
+                      value: "admin",
+                      label: "Administrator (Akses Penuh Sistem)",
+                    },
+                  ]}
+                />
               </div>
             </div>
           </SheetBody>
           <SheetFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowAddModal(false)}
-            >
+            <Button variant="outline" onClick={() => setShowAddModal(false)}>
               Batal
             </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={addLoading}
-            >
+            <Button type="submit" variant="primary" loading={addLoading}>
               Daftarkan
             </Button>
           </SheetFooter>
         </form>
       </Sheet>
 
-      {/* ================= MODAL EDIT GURU PIKET ================= */}
+      {/* ================= EDIT GURU PIKET ================= */}
       <Sheet
         isOpen={Boolean(editingStaf)}
         onClose={() => setEditingStaf(null)}
@@ -835,73 +929,90 @@ export default function ManajemenPiketTab() {
         />
         <form onSubmit={handleUpdateStaf}>
           <SheetBody>
-            <div className="space-y-3 pt-1">
+            <div className="space-y-4 pt-1">
               {editError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                <div className={errorCls}>
+                  <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>{editError}</span>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nama Lengkap Beserta Gelar
-                </label>
+                <label className={labelCls}>Nama lengkap beserta gelar</label>
                 <input
                   type="text"
                   value={editNama}
                   onChange={(e) => setEditNama(e.target.value)}
-                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 min-h-11 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  className={inputCls}
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Username / NIP Akun
-                </label>
+                <label className={labelCls}>Username / NIP akun</label>
                 <input
                   type="text"
                   value={editUsername}
                   onChange={(e) => setEditUsername(e.target.value)}
-                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 min-h-11 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono"
+                  className={`${inputCls} font-mono`}
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Kata Sandi Baru (Kosongkan jika tidak diubah)
+                <label className={labelCls}>
+                  Kata sandi baru (kosongkan jika tidak diubah)
                 </label>
                 <input
                   type="password"
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}
                   placeholder="Kosongkan jika tetap"
-                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 min-h-11 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  className={inputCls}
                 />
+              </div>
+
+              <div>
+                <label className={labelCls}>Peran / wewenang akses</label>
+                <CustomDropdown
+                  value={editRole}
+                  onChange={(val) => setEditRole(String(val))}
+                  disabled={editingStaf?.username === "admin"}
+                  options={[
+                    {
+                      value: "piket",
+                      label: "Guru Piket (Presensi & Izin Masuk/Keluar)",
+                    },
+                    {
+                      value: "perpus",
+                      label: "Petugas Perpustakaan (Kiosk Scan Wajah Perpus)",
+                    },
+                    {
+                      value: "admin",
+                      label: "Administrator (Akses Penuh Sistem)",
+                    },
+                  ]}
+                />
+                {editingStaf?.username === "admin" && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Peran administrator utama tidak dapat diubah.
+                  </p>
+                )}
               </div>
             </div>
           </SheetBody>
           <SheetFooter>
-            <Button
-              variant="outline"
-              onClick={() => setEditingStaf(null)}
-            >
+            <Button variant="outline" onClick={() => setEditingStaf(null)}>
               Batal
             </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={editLoading}
-            >
+            <Button type="submit" variant="primary" loading={editLoading}>
               Simpan Perubahan
             </Button>
           </SheetFooter>
         </form>
       </Sheet>
 
-      {/* ================= MODAL RESET KATA SANDI ================= */}
+      {/* ================= RESET KATA SANDI ================= */}
       <Sheet
         isOpen={Boolean(resetStaf)}
         onClose={() => setResetStaf(null)}
@@ -916,45 +1027,37 @@ export default function ManajemenPiketTab() {
         />
         <form onSubmit={handleResetPassword}>
           <SheetBody>
-            <div className="space-y-3 pt-1">
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Atur ulang kata sandi akun guru piket ini agar guru dapat login kembali jika lupa kata sandinya.
+            <div className="space-y-4 pt-1">
+              <p className="text-sm leading-relaxed text-slate-600">
+                Atur ulang kata sandi akun ini agar guru dapat login kembali
+                jika lupa kata sandinya.
               </p>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Kata Sandi Baru
-                </label>
+                <label className={labelCls}>Kata sandi baru</label>
                 <input
                   type="text"
                   value={resetNewPass}
                   onChange={(e) => setResetNewPass(e.target.value)}
                   placeholder="Masukkan kata sandi baru"
-                  className="w-full text-xs sm:text-sm px-3.5 py-2.5 min-h-11 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-mono"
+                  className={`${inputCls} font-mono`}
                   required
                 />
               </div>
             </div>
           </SheetBody>
           <SheetFooter>
-            <Button
-              variant="outline"
-              onClick={() => setResetStaf(null)}
-            >
+            <Button variant="outline" onClick={() => setResetStaf(null)}>
               Batal
             </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={resetLoading}
-            >
+            <Button type="submit" variant="primary" loading={resetLoading}>
               Reset Kata Sandi
             </Button>
           </SheetFooter>
         </form>
       </Sheet>
 
-      {/* ================= MODAL KONFIRMASI RESET TANDA TANGAN ================= */}
+      {/* ================= RESET TANDA TANGAN ================= */}
       <Sheet
         isOpen={Boolean(resetSignatureStaf)}
         onClose={() => setResetSignatureStaf(null)}
@@ -970,17 +1073,14 @@ export default function ManajemenPiketTab() {
               onClose={() => setResetSignatureStaf(null)}
             />
             <SheetBody>
-              <div className="space-y-3 pt-1">
-                <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
-                  <PenLine className="w-6 h-6" />
-                </div>
-                <p className="text-xs text-slate-600 text-center leading-relaxed">
-                  Tanda tangan digital untuk{" "}
-                  <strong className="text-slate-900">{resetSignatureStaf.nama}</strong> (
-                  NIP: {resetSignatureStaf.username}) akan dihapus dari sistem. Guru
-                  dapat menggambar tanda tangan baru saat login berikutnya.
-                </p>
-              </div>
+              <p className="pt-1 text-sm leading-relaxed text-slate-600">
+                Tanda tangan digital untuk{" "}
+                <strong className="font-medium text-slate-900">
+                  {resetSignatureStaf.nama}
+                </strong>{" "}
+                (NIP {resetSignatureStaf.username}) akan dihapus dari sistem.
+                Guru dapat menggambar tanda tangan baru saat login berikutnya.
+              </p>
             </SheetBody>
             <SheetFooter>
               <Button
@@ -1002,7 +1102,7 @@ export default function ManajemenPiketTab() {
         )}
       </Sheet>
 
-      {/* ================= MODAL KONFIRMASI HAPUS ================= */}
+      {/* ================= HAPUS AKUN ================= */}
       <Sheet
         isOpen={Boolean(deletingStaf)}
         onClose={() => setDeletingStaf(null)}
@@ -1019,16 +1119,20 @@ export default function ManajemenPiketTab() {
             />
             <SheetBody>
               <div className="space-y-3 pt-1">
-                <p className="text-xs text-slate-600 leading-relaxed">
+                <p className="text-sm leading-relaxed text-slate-600">
                   Apakah Anda yakin ingin menghapus akun{" "}
-                  <strong className="text-slate-800">{deletingStaf.nama}</strong>{" "}
-                  (NIP: <span className="font-mono font-semibold">{deletingStaf.username}</span>)?
-                  Seluruh riwayat operasional piket tetap tercatat, namun guru ini tidak akan dapat login kembali.
+                  <strong className="font-medium text-slate-900">
+                    {deletingStaf.nama}
+                  </strong>{" "}
+                  (NIP{" "}
+                  <span className="font-mono">{deletingStaf.username}</span>)?
+                  Seluruh riwayat operasional piket tetap tercatat, namun guru
+                  ini tidak akan dapat login kembali.
                 </p>
-                <div className="p-3 bg-rose-50/70 border border-rose-200/60 rounded-xl text-[11px] text-rose-700 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>Tindakan ini permanen dan tidak dapat dibatalkan.</span>
-                </div>
+                <p className="flex items-center gap-2 text-xs text-rose-700">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  Tindakan ini permanen dan tidak dapat dibatalkan.
+                </p>
               </div>
             </SheetBody>
             <SheetFooter>
@@ -1050,6 +1154,59 @@ export default function ManajemenPiketTab() {
           </>
         )}
       </Sheet>
+
+      {/* ================= RESET KUNCI PERANGKAT PERPUS (SPESIFIK) ================= */}
+      <ConfirmSheet
+        isOpen={Boolean(resetDeviceStaf)}
+        onClose={() => setResetDeviceStaf(null)}
+        onConfirm={async () => {
+          if (!resetDeviceStaf) return;
+          await handleResetPerpusDevice(resetDeviceStaf.id);
+          setResetDeviceStaf(null);
+        }}
+        loading={resetDeviceLoading}
+        title="Reset Kunci Perangkat?"
+        subtitle={resetDeviceStaf?.nama}
+        confirmLabel="Ya, Reset Kunci"
+        danger={false}
+      >
+        <div className="space-y-2">
+          <p>
+            Reset kunci perangkat untuk akun perpustakaan{" "}
+            <strong className="font-semibold text-slate-900">
+              {resetDeviceStaf?.nama}
+            </strong>
+            ?
+          </p>
+          <p className="text-xs text-slate-500">
+            Komputer perpustakaan yang menggunakan akun ini akan dapat login ulang
+            melalui browser atau perangkat baru.
+          </p>
+        </div>
+      </ConfirmSheet>
+
+      {/* ================= RESET KUNCI PERANGKAT PERPUS (SEMUA) ================= */}
+      <ConfirmSheet
+        isOpen={showResetPerpusAllConfirm}
+        onClose={() => setShowResetPerpusAllConfirm(false)}
+        onConfirm={async () => {
+          await handleResetPerpusDevice();
+          setShowResetPerpusAllConfirm(false);
+        }}
+        loading={resetDeviceLoading}
+        title="Reset Kunci Perangkat Perpustakaan?"
+        confirmLabel="Ya, Reset Kunci"
+        danger={false}
+      >
+        <div className="space-y-2">
+          <p>
+            Apakah Anda yakin ingin mereset kunci perangkat perpustakaan?
+          </p>
+          <p className="text-xs text-slate-500">
+            Komputer perpustakaan akan dapat login ulang dengan perangkat atau browser baru.
+          </p>
+        </div>
+      </ConfirmSheet>
     </div>
   );
 }

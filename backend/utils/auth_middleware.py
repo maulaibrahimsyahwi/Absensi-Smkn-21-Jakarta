@@ -223,6 +223,17 @@ def token_required(f):
                         'message': 'Sesi Anda telah berakhir (logout) atau akun telah login di perangkat lain.'
                     }), 401
 
+                # ================= PERPUS DEVICE BINDING ENFORCEMENT =================
+                if role == 'perpus':
+                    req_device_id = request.headers.get("X-Device-ID") or request.headers.get("x-device-id")
+                    bound_device = cached.get('active_device_id')
+                    if bound_device and req_device_id and bound_device != req_device_id:
+                        return jsonify({
+                            'status': 'error',
+                            'error_code': 'DEVICE_BINDING_MISMATCH',
+                            'message': 'Sesi perangkat perpustakaan tidak valid atau telah direset oleh Admin.'
+                        }), 403
+
                 if cached.get('needs_pwd_change'):
                     if curr_ep not in EXEMPT_ENDPOINTS and curr_path not in EXEMPT_PATHS:
                         return jsonify({
@@ -262,7 +273,7 @@ def token_required(f):
                             'message': 'Masa aktif akses akun alumni Anda telah berakhir.'
                         }), 401
 
-                elif role in ['admin', 'piket', 'staf']:
+                elif role in ['admin', 'piket', 'staf', 'perpus']:
                     user_account = User.query.get(user_id)
                     if not user_account:
                         with _account_cache_lock:
@@ -271,7 +282,7 @@ def token_required(f):
                         return jsonify({
                             'status': 'error',
                             'error_code': 'ACCOUNT_DELETED',
-                            'message': 'Akun staf/guru Anda telah dinonaktifkan atau dihapus dari sistem. Sesi login telah dihentikan.'
+                            'message': 'Akun staf/guru/petugas Anda telah dinonaktifkan atau dihapus dari sistem. Sesi login telah dihentikan.'
                         }), 401
                 
                 request.current_user_obj = user_account
@@ -284,6 +295,17 @@ def token_required(f):
                         'error_code': 'SESSION_TERMINATED',
                         'message': 'Sesi Anda telah berakhir (logout) atau akun telah login di perangkat lain.'
                     }), 401
+
+                # ================= PERPUS DEVICE BINDING ENFORCEMENT =================
+                if role == 'perpus':
+                    req_device_id = request.headers.get("X-Device-ID") or request.headers.get("x-device-id")
+                    bound_device = getattr(user_account, 'active_device_id', None)
+                    if bound_device and req_device_id and bound_device != req_device_id:
+                        return jsonify({
+                            'status': 'error',
+                            'error_code': 'DEVICE_BINDING_MISMATCH',
+                            'message': 'Sesi perangkat perpustakaan tidak valid atau telah direset oleh Admin.'
+                        }), 403
 
                 # ================= FORCE PASSWORD CHANGE ENFORCEMENT =================
                 user_needs_pwd_change = False
@@ -306,6 +328,7 @@ def token_required(f):
                         'deleted': False,
                         'alumni_expired': False,
                         'active_session_token': getattr(user_account, 'active_session_token', None),
+                        'active_device_id': getattr(user_account, 'active_device_id', None),
                         'needs_pwd_change': user_needs_pwd_change,
                         'has_biometric': bool(getattr(user_account, 'face_encoding', None)),
                         'nama': getattr(user_account, 'nama', None),

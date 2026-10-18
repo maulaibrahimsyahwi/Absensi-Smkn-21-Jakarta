@@ -46,7 +46,12 @@ export default function ProtectedRoute({
     return <Navigate to="/libur" replace />;
   }
 
-  // 3. Jika pengguna siswa/piket berada di /libur tapi hari ini sekolah aktif
+  // 3. Khusus Admin: tidak boleh diarahkan atau tertahan di /libur, selalu langsung ke /portal-admin
+  if (role === "admin" && location.pathname === "/libur") {
+    return <Navigate to="/portal-admin" replace />;
+  }
+
+  // Jika pengguna siswa/piket berada di /libur tapi hari ini sekolah aktif
   if (
     location.pathname === "/libur" &&
     todayStatus &&
@@ -54,7 +59,7 @@ export default function ProtectedRoute({
   ) {
     if (role === "siswa") return <Navigate to="/portal-siswa" replace />;
     if (role === "piket") return <Navigate to="/portal-piket" replace />;
-    if (role === "admin") return <Navigate to="/portal-admin" replace />;
+    if (role === "perpus") return <Navigate to="/perpus" replace />;
   }
 
   // 4. Jika ada pembatasan role dan role pengguna tidak diizinkan
@@ -64,6 +69,10 @@ export default function ProtectedRoute({
     role &&
     !allowedRoles.includes(role)
   ) {
+    // Alihkan petugas perpustakaan langsung ke Absensi Perpustakaan
+    if (role === "perpus") {
+      return <Navigate to="/perpus" replace />;
+    }
     // Alihkan siswa ke Portal Siswa (atau /libur jika sedang libur)
     if (role === "siswa") {
       return (

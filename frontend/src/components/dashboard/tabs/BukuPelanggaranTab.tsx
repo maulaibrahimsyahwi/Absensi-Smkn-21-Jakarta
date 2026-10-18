@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import {
-  ShieldAlert,
   Search,
   Filter,
   PlusCircle,
   Trash2,
   Eye,
-  GraduationCap,
   X,
   Printer,
   FileText,
@@ -26,9 +24,8 @@ import { Skeleton } from "../../common/Skeleton";
 import { useAuth } from "../../../context/AuthContext";
 import { useRealtimeSubscription } from "../../../services/realtimeService";
 import Sheet, { SheetHeader, SheetBody, SheetFooter } from "../../ui/Sheet";
-import SegmentedControl from "../../ui/SegmentedControl";
 import ExportMenu, { EXPORT_FORMATS, ExportOption } from "../../ui/ExportMenu";
-import { KpiCard } from "../DashboardKpiCards";
+import { KpiCard, KpiGrid } from "../DashboardKpiCards";
 import SortableTh from "../../ui/SortableTh";
 import Button from "../../ui/Button";
 import ModalCetakSuratPanggilan from "../../pelanggaran/ModalCetakSuratPanggilan";
@@ -111,7 +108,9 @@ export default function BukuPelanggaranTab({
       setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
       setSortKey(key);
-      setSortDirection(key === "tanggal_waktu" || key === "poin" ? "desc" : "asc");
+      setSortDirection(
+        key === "tanggal_waktu" || key === "poin" ? "desc" : "asc",
+      );
     }
   };
 
@@ -154,9 +153,8 @@ export default function BukuPelanggaranTab({
   }, [records]);
 
   // Modals
-  const [selectedDetail, setSelectedDetail] = useState<PelanggaranRecord | null>(
-    null,
-  );
+  const [selectedDetail, setSelectedDetail] =
+    useState<PelanggaranRecord | null>(null);
   const [deleteConfirmItem, setDeleteConfirmItem] =
     useState<PelanggaranRecord | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -210,7 +208,14 @@ export default function BukuPelanggaranTab({
 
   useEffect(() => {
     fetchData();
-  }, [kelasFilter, tanggalFilter, selectedBulan, selectedTahun, periodeMode, debouncedSearch]);
+  }, [
+    kelasFilter,
+    tanggalFilter,
+    selectedBulan,
+    selectedTahun,
+    periodeMode,
+    debouncedSearch,
+  ]);
 
   // Sinkronisasi realtime otomatis
   useRealtimeSubscription(["pelanggaran", "siswa"], () => {
@@ -218,9 +223,7 @@ export default function BukuPelanggaranTab({
   });
 
   // Handle Export Direct dari Tab Buku Pelanggaran
-  const handleExportDirect = async (
-    format: "pdf" | "xlsx" | "csv" = "pdf",
-  ) => {
+  const handleExportDirect = async (format: "pdf" | "xlsx" | "csv" = "pdf") => {
     try {
       const { exportPelanggaranDirect } =
         await import("../../../utils/exportUtils");
@@ -319,7 +322,10 @@ export default function BukuPelanggaranTab({
     totalItemsRiwayat,
   );
   const sortedRecords = useMemo(() => {
-    const collator = new Intl.Collator("id", { numeric: true, sensitivity: "base" });
+    const collator = new Intl.Collator("id", {
+      numeric: true,
+      sensitivity: "base",
+    });
     return [...records].sort((a, b) => {
       const valA = (a as Record<string, unknown>)[sortKey] ?? "";
       const valB = (b as Record<string, unknown>)[sortKey] ?? "";
@@ -351,7 +357,10 @@ export default function BukuPelanggaranTab({
     totalItemsRekap,
   );
   const sortedRekapSiswa = useMemo(() => {
-    const collator = new Intl.Collator("id", { numeric: true, sensitivity: "base" });
+    const collator = new Intl.Collator("id", {
+      numeric: true,
+      sensitivity: "base",
+    });
     return [...rekapSiswaList].sort((a, b) => {
       const valA = (a as Record<string, unknown>)[sortKeyRekap] ?? "";
       const valB = (b as Record<string, unknown>)[sortKeyRekap] ?? "";
@@ -373,63 +382,87 @@ export default function BukuPelanggaranTab({
   const showSkeletonRekap = loading && rekapSiswaList.length === 0;
   const isReloadingRekap = loading && rekapSiswaList.length > 0;
 
+  const subTabs = [
+    { key: "riwayat", label: "Riwayat pelanggaran", count: records.length },
+    {
+      key: "rekap_poin",
+      label: "Akumulasi poin",
+      count: rekapSiswaList.length,
+    },
+  ] as const;
+
+  const thCls =
+    "px-4 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-500";
+
+  const kategoriDot = (kategori?: string) =>
+    kategori === "Prestasi" ? "bg-emerald-500" : "bg-rose-500";
+
+  const emptyRow = (text: string) => (
+    <div className="px-4 py-14 text-center text-sm text-slate-500">{text}</div>
+  );
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Toast Notification Seragam */}
       <ToastNotification
         notification={notification}
         onClose={() => setNotification(null)}
       />
 
-      {/* Stats Cards dengan KpiCard */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+      {/* Ringkasan */}
+      <KpiGrid className="grid-cols-1 sm:grid-cols-3">
         <KpiCard
-          label="Pelanggaran Hari Ini"
+          label="Pelanggaran hari ini"
           value={stat.pelanggaran_hari_ini}
-          icon={<ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6" />}
           tone="rose"
           loading={loading && !rekapData}
         />
         <KpiCard
-          label="Total Catatan Pelanggaran"
+          label="Total catatan pelanggaran"
           value={stat.total_catatan}
-          icon={<FileText className="w-5 h-5 sm:w-6 sm:h-6" />}
           tone="blue"
           loading={loading && !rekapData}
         />
         <KpiCard
-          label="Siswa/i Tercatat Poin"
+          label="Siswa tercatat poin"
           value={stat.siswa_tercatat}
-          icon={<GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" />}
           tone="amber"
           loading={loading && !rekapData}
-          className="sm:col-span-2 lg:col-span-1"
         />
-      </div>
+      </KpiGrid>
 
-      {/* Control Bar: Sub-tabs & Action Button */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <SegmentedControl<"riwayat" | "rekap_poin">
-          value={activeSubTab}
-          onChange={(v) => setActiveSubTab(v)}
-          options={[
-            {
-              value: "riwayat",
-              label: "Riwayat Pelanggaran",
-              count: records.length,
-            },
-            {
-              value: "rekap_poin",
-              label: "Akumulasi Poin",
-              count: rekapSiswaList.length,
-            },
-          ]}
-          ariaLabel="Pilih jenis tampilan catatan pelanggaran"
-          className="w-full sm:w-80"
-        />
+      {/* Sub-tab & aksi */}
+      <div className="flex flex-col gap-3 border-b border-slate-200 md:flex-row md:items-end md:justify-between">
+        <div
+          role="tablist"
+          aria-label="Jenis tampilan catatan"
+          className="flex w-full min-w-0 max-w-full gap-4 sm:gap-6 overflow-x-auto no-scrollbar scroll-touch"
+        >
+          {subTabs.map((t) => {
+            const active = activeSubTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveSubTab(t.key)}
+                className={`-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 pb-3 text-sm transition-colors cursor-pointer ${
+                  active
+                    ? "border-slate-900 font-medium text-slate-900"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <span>{t.label}</span>
+                <span className="text-xs tabular-nums text-slate-400">
+                  {t.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          {/* Dropdown Ekspor Laporan Pelanggaran */}
+        <div className="flex w-full flex-wrap items-center gap-2 pb-3 sm:w-auto sm:flex-nowrap">
           <ExportMenu<"pdf" | "xlsx" | "csv">
             title="Unduh Catatan Pelanggaran"
             subtitle={
@@ -444,95 +477,91 @@ export default function BukuPelanggaranTab({
 
           <Link
             to="/pelanggaran"
-            className="press inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors duration-150 shadow-xs cursor-pointer w-full sm:w-auto"
+            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 sm:flex-none"
           >
-            <PlusCircle className="w-4 h-4" />
-            <span>Input Pelanggaran</span>
+            <PlusCircle className="h-4 w-4" />
+            <span>Input pelanggaran</span>
           </Link>
         </div>
       </div>
 
-      {/* Filters (Hanya untuk SubTab Riwayat) */}
+      {/* Filter (hanya untuk Riwayat) */}
       {activeSubTab === "riwayat" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-3 sm:p-4 shadow-xs space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-            {/* Search Input dengan debounce 350ms */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Cari siswa, NIS, jenis pelanggaran..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full text-xs pl-9 pr-3.5 min-h-11 rounded-xl bg-slate-50 border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-rose-500"
-              />
-            </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Cari siswa, NIS, jenis pelanggaran…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="min-h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 text-sm placeholder:text-slate-400 focus:border-slate-900 focus:outline-hidden"
+            />
+          </div>
 
-            {/* Filter Kelas Menggunakan CustomDropdown */}
-            <div>
-              <CustomDropdown
-                value={kelasFilter}
+          <CustomDropdown
+            value={kelasFilter}
+            onChange={(val) => {
+              setKelasFilter(String(val));
+              setCurrentPage(1);
+            }}
+            options={[
+              { value: "ALL", label: "Semua Kelas" },
+              ...uniqueKelas.map((k) => ({ value: k, label: k })),
+            ]}
+            icon={<Filter className="h-3.5 w-3.5 text-slate-400" />}
+            className="min-h-10 w-full"
+            align="right"
+          />
+
+          <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1">
+            <div className="min-w-0 flex-1">
+              <CustomDatePicker
+                value={tanggalFilter}
                 onChange={(val) => {
-                  setKelasFilter(String(val));
+                  setTanggalFilter(val);
                   setCurrentPage(1);
                 }}
-                options={[
-                  { value: "ALL", label: "Semua Kelas" },
-                  ...uniqueKelas.map((k) => ({ value: k, label: k })),
-                ]}
-                icon={<Filter className="w-3.5 h-3.5 text-slate-400" />}
-                className="w-full min-h-11"
-                align="right"
+                placeholder="Pilih tanggal…"
+                className="min-h-10 w-full"
               />
             </div>
-
-            {/* Filter Tanggal Menggunakan CustomDatePicker */}
-            <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1">
-              <div className="flex-1 min-w-0">
-                <CustomDatePicker
-                  value={tanggalFilter}
-                  onChange={(val) => {
-                    setTanggalFilter(val);
-                    setCurrentPage(1);
-                  }}
-                  placeholder="Pilih tanggal..."
-                  className="w-full min-h-11"
-                />
-              </div>
-              {tanggalFilter && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTanggalFilter("");
-                    setCurrentPage(1);
-                  }}
-                  title="Hapus filter tanggal"
-                  className="grid h-11 w-11 place-items-center rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs cursor-pointer shrink-0 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+            {tanggalFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTanggalFilter("");
+                  setCurrentPage(1);
+                }}
+                title="Hapus filter tanggal"
+                aria-label="Hapus filter tanggal"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
       )}
 
-      {/* SUB-TAB 1: TABEL RIWAYAT CATATAN PELANGGARAN */}
+      {/* SUB-TAB 1: RIWAYAT CATATAN PELANGGARAN */}
       <div
         id="pelanggaran-table-top"
         className={
           activeSubTab === "riwayat"
-            ? "bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs min-h-[450px]"
+            ? "min-h-[450px] overflow-hidden rounded-lg border border-slate-200 bg-white"
             : "hidden"
         }
       >
-        <div className="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between">
-          <h4 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700">
-            Daftar Catatan Pelanggaran ({records.length})
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+          <h4 className="text-sm font-medium text-slate-900">
+            Daftar catatan{" "}
+            <span className="tabular-nums text-slate-400">
+              {records.length}
+            </span>
           </h4>
         </div>
 
-        {/* Toolbar Pagination Atas */}
         <DashboardPagination
           displayLimit={displayLimit}
           setDisplayLimit={setDisplayLimit}
@@ -546,142 +575,122 @@ export default function BukuPelanggaranTab({
           variant="toolbar"
         />
 
-        {/* Loading skeleton saat belum ada data sama sekali */}
         {showSkeletonRiwayat && (
-          <div className="p-4 space-y-3">
+          <div className="space-y-3 p-4">
             {Array.from({ length: 4 }).map((_, idx) => (
               <div
                 key={`skel-m-${idx}`}
-                className="p-3.5 rounded-xl border border-slate-100 space-y-2 animate-pulse"
+                className="animate-pulse space-y-2 border-b border-slate-100 pb-3"
               >
                 <div className="flex justify-between">
                   <Skeleton className="h-4 w-28" />
                   <Skeleton className="h-5 w-16 rounded-md" />
                 </div>
                 <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-10 w-full rounded-lg" />
+                <Skeleton className="h-10 w-full rounded-md" />
               </div>
             ))}
           </div>
         )}
 
-        {/* Konten Utama Riwayat Pelanggaran (dengan state reloading subtle) */}
         {!showSkeletonRiwayat && (
           <div
             className={`transition-opacity duration-150 ${
-              isReloadingRiwayat ? "opacity-50 pointer-events-none" : "opacity-100"
+              isReloadingRiwayat
+                ? "pointer-events-none opacity-50"
+                : "opacity-100"
             }`}
           >
-            {/* 1. Mobile & Tablet Portrait Cards View (< lg) */}
-            <div className="divide-y divide-slate-100 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 lg:hidden p-0 md:p-3">
-              {paginatedRecords.map((r) => {
-                const kat = getKategoriPelanggaran(r.poin);
-                return (
-                  <div
-                    key={r.id}
-                    className="p-3.5 hover:bg-slate-50/70 transition-colors space-y-2.5 md:rounded-2xl md:border md:border-slate-200/80 md:bg-white"
-                  >
-                    {/* Baris Atas: Tanggal/Waktu & Poin Badge */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[11px] font-mono text-slate-500 font-medium truncate">
-                          {r.tanggal_waktu_formatted}
+            {/* 1. Daftar (< lg) */}
+            <div className="lg:hidden">
+              <ul className="divide-y divide-slate-100">
+                {paginatedRecords.map((r) => {
+                  const kat = getKategoriPelanggaran(r.poin);
+                  const prestasi = r.kategori === "Prestasi";
+                  return (
+                    <li key={r.id} className="space-y-2.5 px-4 py-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-slate-900">
+                            {r.nama_siswa}
+                          </p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            <span className="font-mono">{r.nis}</span>
+                            <span className="mx-1.5 text-slate-300">·</span>
+                            {r.kelas}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums ${
+                            prestasi
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : kat.badge
+                          }`}
+                        >
+                          {prestasi ? `+${r.poin}` : r.poin} poin
                         </span>
-                        {r.kategori === "Prestasi" ? (
-                          <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
-                            Prestasi
-                          </span>
-                        ) : (
-                          <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 shrink-0">
-                            Pelanggaran
-                          </span>
-                        )}
                       </div>
-                      <span
-                        className={`text-[11px] font-black px-2 py-0.5 rounded-md border shrink-0 ${
-                          r.kategori === "Prestasi"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : kat.badge
-                        }`}
-                      >
-                        {r.kategori === "Prestasi"
-                          ? `+${r.poin} Poin`
-                          : `${r.poin} Poin`}
-                      </span>
-                    </div>
 
-                    {/* Baris Siswa & Kelas */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900 text-sm truncate">
-                          {r.nama_siswa}
-                        </p>
-                        <p className="text-[11px] text-slate-400 font-mono mt-0.5">
-                          {r.nis}
-                        </p>
-                      </div>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 shrink-0">
-                        {r.kelas}
-                      </span>
-                    </div>
-
-                    {/* Jenis Pelanggaran / Prestasi */}
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-xs">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
-                        {r.kategori === "Prestasi"
-                          ? "Bentuk Prestasi / Reward"
-                          : "Pelanggaran"}
-                      </span>
-                      <p className="font-semibold text-slate-800 line-clamp-2 leading-relaxed">
+                      <p className="line-clamp-2 text-sm leading-relaxed text-slate-700">
                         {r.jenis_pelanggaran}
                       </p>
-                    </div>
 
-                    {/* Footer Kartu: Guru Penegur & Tombol Aksi */}
-                    <div className="flex items-center justify-between pt-1 gap-2 border-t border-slate-100">
-                      <div className="text-[11px] text-slate-500 truncate min-w-0">
-                        Penegur{" "}
-                        <strong className="text-slate-700 font-semibold">
-                          {r.nama_penanggung_jawab}
-                        </strong>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedDetail(r)}
-                          title="Lihat Detail Slip"
-                          className="press inline-flex min-h-9 items-center gap-1 px-2.5 py-1 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer border border-blue-200"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Slip</span>
-                        </button>
-                        {isAdmin && (
+                      <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
+                        <span
+                          aria-hidden
+                          className={`h-1.5 w-1.5 rounded-full ${kategoriDot(r.kategori)}`}
+                        />
+                        {prestasi ? "Prestasi" : "Pelanggaran"}
+                        <span className="text-slate-300">·</span>
+                        <span className="font-mono tabular-nums">
+                          {r.tanggal_waktu_formatted}
+                        </span>
+                      </p>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                        <p className="min-w-0 truncate text-xs text-slate-500">
+                          Penegur{" "}
+                          <span className="font-medium text-slate-700">
+                            {r.nama_penanggung_jawab}
+                          </span>
+                        </p>
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setDeleteConfirmItem(r)}
-                            title="Hapus Catatan (Khusus Admin)"
-                            className="press grid h-9 w-9 place-items-center text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer border border-rose-200"
+                            onClick={() => setSelectedDetail(r)}
+                            title="Lihat Detail Slip"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Slip</span>
                           </button>
-                        )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirmItem(r)}
+                              title="Hapus Catatan (Khusus Admin)"
+                              aria-label="Hapus catatan"
+                              className="grid h-9 w-9 place-items-center rounded-md border border-slate-200 text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    </li>
+                  );
+                })}
+              </ul>
 
-              {!loading && records.length === 0 && (
-                <div className="col-span-2 py-12 text-center text-slate-400 font-medium text-xs px-4">
-                  Belum ada catatan pelanggaran yang sesuai.
-                </div>
-              )}
+              {!loading &&
+                records.length === 0 &&
+                emptyRow("Belum ada catatan pelanggaran yang sesuai.")}
             </div>
 
-            {/* 2. Desktop Table View (>= lg) */}
-            <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[780px]">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+            {/* 2. Tabel (>= lg) */}
+            <div className="hidden w-full min-w-0 max-w-full overflow-x-auto lg:block">
+              <table className="w-full min-w-[780px] text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
                     <SortableTh
                       label="Tanggal & Waktu"
@@ -726,73 +735,68 @@ export default function BukuPelanggaranTab({
                       sortDir={sortDirection}
                       onSort={handleSort}
                     />
-                    <th className="px-4 py-3 font-bold text-[11px] text-slate-600 uppercase tracking-wider">
-                      Tanda Tangan
-                    </th>
-                    <th className="px-4 py-3 text-center font-bold text-[11px] text-slate-600 uppercase tracking-wider">
-                      Aksi
-                    </th>
+                    <th className={thCls}>Tanda Tangan</th>
+                    <th className={`${thCls} text-center`}>Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {paginatedRecords.map((r) => {
                     const kat = getKategoriPelanggaran(r.poin);
+                    const prestasi = r.kategori === "Prestasi";
                     return (
                       <tr
                         key={r.id}
-                        className="hover:bg-slate-50/80 transition-colors"
+                        className="transition-colors hover:bg-slate-50/70"
                       >
-                        <td className="px-4 py-3 font-mono text-slate-600 whitespace-nowrap">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums text-slate-500">
                           {r.tanggal_waktu_formatted}
                         </td>
                         <td className="px-4 py-3">
-                          <p className="font-bold text-slate-900">{r.nama_siswa}</p>
-                          <p className="text-[10px] text-slate-400 font-mono">
-                            NIS {r.nis}
+                          <p className="font-medium text-slate-900">
+                            {r.nama_siswa}
+                          </p>
+                          <p className="font-mono text-xs text-slate-400">
+                            {r.nis}
                           </p>
                         </td>
-                        <td className="px-4 py-3 font-medium text-slate-700 whitespace-nowrap">
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">
                           {r.kelas}
                         </td>
-                        <td className="px-4 py-3 max-w-xs">
-                          <div className="flex items-center gap-1.5 mb-1">
-                            {r.kategori === "Prestasi" ? (
-                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider">
-                                Prestasi
-                              </span>
-                            ) : (
-                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 uppercase tracking-wider">
-                                Pelanggaran
-                              </span>
-                            )}
-                          </div>
+                        <td className="max-w-xs px-4 py-3">
+                          <p className="mb-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                            <span
+                              aria-hidden
+                              className={`h-1.5 w-1.5 rounded-full ${kategoriDot(r.kategori)}`}
+                            />
+                            {prestasi ? "Prestasi" : "Pelanggaran"}
+                          </p>
                           <p
-                            className="font-semibold text-slate-800 line-clamp-2"
+                            className="line-clamp-2 text-slate-800"
                             title={r.jenis_pelanggaran}
                           >
                             {r.jenis_pelanggaran}
                           </p>
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
+                        <td className="whitespace-nowrap px-4 py-3">
                           <span
-                            className={`text-[11px] font-black px-2 py-0.5 rounded-md border ${
-                              r.kategori === "Prestasi"
-                                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                            className={`rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums ${
+                              prestasi
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                                 : kat.badge
                             }`}
                           >
-                            {r.kategori === "Prestasi" ? `+${r.poin}` : r.poin}
+                            {prestasi ? `+${r.poin}` : r.poin}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-slate-700 font-medium whitespace-nowrap">
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">
                           {r.nama_penanggung_jawab}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
+                        <td className="whitespace-nowrap px-4 py-3">
                           {r.tanda_tangan_siswa ? (
                             <button
                               type="button"
                               onClick={() => setSelectedDetail(r)}
-                              className="p-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 cursor-pointer"
+                              className="rounded-md border border-slate-200 bg-white p-1 transition-colors hover:bg-slate-50 cursor-pointer"
                               title="Klik untuk melihat tanda tangan"
                             >
                               <img
@@ -803,31 +807,33 @@ export default function BukuPelanggaranTab({
                             </button>
                           ) : (
                             <span
-                              className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] bg-slate-100 text-slate-500 font-medium border border-slate-200/80"
+                              className="text-xs text-slate-400"
                               title="Siswa belum membuat tanda tangan digital di profilnya"
                             >
-                              Belum Buat TTD
+                              Belum ada TTD
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-center whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1">
+                        <td className="whitespace-nowrap px-4 py-3 text-center">
+                          <div className="flex items-center justify-center gap-0.5">
                             <button
                               type="button"
                               onClick={() => setSelectedDetail(r)}
                               title="Lihat Detail Tiket"
-                              className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                              aria-label="Lihat detail"
+                              className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
                             >
-                              <Eye className="w-4 h-4" />
+                              <Eye className="h-4 w-4" />
                             </button>
                             {isAdmin && (
                               <button
                                 type="button"
                                 onClick={() => setDeleteConfirmItem(r)}
                                 title="Hapus Catatan (Khusus Admin)"
-                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                aria-label="Hapus catatan"
+                                className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Trash2 className="h-4 w-4" />
                               </button>
                             )}
                           </div>
@@ -838,11 +844,8 @@ export default function BukuPelanggaranTab({
 
                   {!loading && records.length === 0 && (
                     <tr>
-                      <td
-                        colSpan={8}
-                        className="px-4 py-16 text-center text-slate-400 font-medium text-xs"
-                      >
-                        Belum ada catatan pelanggaran yang sesuai.
+                      <td colSpan={8}>
+                        {emptyRow("Belum ada catatan pelanggaran yang sesuai.")}
                       </td>
                     </tr>
                   )}
@@ -852,7 +855,6 @@ export default function BukuPelanggaranTab({
           </div>
         )}
 
-        {/* Footer Navigasi Halaman Bawah */}
         <DashboardPagination
           displayLimit={displayLimit}
           setDisplayLimit={setDisplayLimit}
@@ -873,20 +875,22 @@ export default function BukuPelanggaranTab({
         id="rekap-poin-table-top"
         className={
           activeSubTab === "rekap_poin"
-            ? "bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs min-h-[450px]"
+            ? "min-h-[450px] overflow-hidden rounded-lg border border-slate-200 bg-white"
             : "hidden"
         }
       >
-        <div className="p-3.5 sm:p-4 border-b border-slate-200">
-          <h4 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700">
-            Peringkat Akumulasi Poin Kedisiplinan Siswa ({rekapSiswaList.length})
+        <div className="border-b border-slate-200 px-4 py-3">
+          <h4 className="text-sm font-medium text-slate-900">
+            Peringkat akumulasi poin kedisiplinan{" "}
+            <span className="tabular-nums text-slate-400">
+              {rekapSiswaList.length}
+            </span>
           </h4>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Daftar siswa dengan catatan poin kedisiplinan dan reward prestasi
+          <p className="mt-0.5 text-xs text-slate-500">
+            Siswa dengan catatan poin kedisiplinan dan reward prestasi
           </p>
         </div>
 
-        {/* Toolbar Pagination Atas SubTab 2 */}
         <DashboardPagination
           displayLimit={displayLimit}
           setDisplayLimit={setDisplayLimit}
@@ -901,11 +905,11 @@ export default function BukuPelanggaranTab({
         />
 
         {showSkeletonRekap && (
-          <div className="p-4 space-y-3">
+          <div className="space-y-3 p-4">
             {Array.from({ length: 4 }).map((_, idx) => (
               <div
                 key={`skel-rekap-${idx}`}
-                className="p-3.5 rounded-xl border border-slate-100 space-y-2 animate-pulse"
+                className="animate-pulse space-y-2 border-b border-slate-100 pb-3"
               >
                 <div className="flex justify-between">
                   <Skeleton className="h-4 w-32" />
@@ -920,98 +924,103 @@ export default function BukuPelanggaranTab({
         {!showSkeletonRekap && (
           <div
             className={`transition-opacity duration-150 ${
-              isReloadingRekap ? "opacity-50 pointer-events-none" : "opacity-100"
+              isReloadingRekap
+                ? "pointer-events-none opacity-50"
+                : "opacity-100"
             }`}
           >
-            {/* 1. Mobile & Tablet Portrait Cards View (< lg) */}
-            <div className="divide-y divide-slate-100 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 lg:hidden p-0 md:p-3">
-              {paginatedRekapSiswa.map((item, idx) => {
-                const statusInfo = getStatusPembinaan(item.total_poin);
-                const actualNo = startIndexRekap + idx + 1;
-                return (
-                  <div
-                    key={idx}
-                    className="p-3.5 hover:bg-slate-50/70 transition-colors space-y-2.5 md:rounded-2xl md:border md:border-slate-200/80 md:bg-white"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-700 font-extrabold text-xs flex items-center justify-center shrink-0">
-                          {actualNo}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-900 text-sm truncate">
-                            {item.nama_siswa}
+            {/* 1. Daftar (< lg) */}
+            <div className="lg:hidden">
+              <ul className="divide-y divide-slate-100">
+                {paginatedRekapSiswa.map((item, idx) => {
+                  const poinBersih = item.poin_bersih ?? item.total_poin ?? 0;
+                  const statusInfo = getStatusPembinaan(item.total_poin);
+                  const actualNo = startIndexRekap + idx + 1;
+                  return (
+                    <li key={idx} className="space-y-2.5 px-4 py-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-start gap-3">
+                          <span className="w-6 shrink-0 pt-0.5 text-right text-xs tabular-nums text-slate-400">
+                            {actualNo}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-slate-900">
+                              {item.nama_siswa}
+                            </p>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              <span className="font-mono">{item.nis}</span>
+                              <span className="mx-1.5 text-slate-300">·</span>
+                              {item.kelas}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="text-sm font-semibold tabular-nums text-slate-900">
+                            {item.poin_bersih ?? item.total_poin}
+                            <span className="ml-1 text-xs font-normal text-slate-500">
+                              poin bersih
+                            </span>
                           </p>
-                          <p className="text-[11px] text-slate-400 font-mono">
-                            NIS: {item.nis} • {item.kelas}
+                          <p className="mt-0.5 text-xs tabular-nums text-slate-500">
+                            <span className="text-rose-600">
+                              Pelanggaran{" "}
+                              {item.total_poin_pelanggaran ??
+                                item.total_pelanggaran ??
+                                item.total_poin}
+                            </span>
+                            <span className="mx-1 text-slate-300">·</span>
+                            <span className="text-emerald-600">
+                              Prestasi +
+                              {item.total_poin_prestasi ??
+                                item.total_prestasi ??
+                                0}
+                            </span>
                           </p>
                         </div>
                       </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-slate-900 text-white shadow-xs">
-                          Bersih: {item.poin_bersih ?? item.total_poin} Poin
-                        </span>
-                        <div className="flex items-center gap-1.5 text-[10px] font-semibold">
-                          <span className="text-rose-600 font-bold">
-                            P:{" "}
-                            {item.total_poin_pelanggaran ??
-                              item.total_pelanggaran ??
-                              item.total_poin}
-                          </span>
-                          <span className="text-slate-300">•</span>
-                          <span className="text-emerald-600 font-bold">
-                            R: +
-                            {item.total_poin_prestasi ?? item.total_prestasi ?? 0}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                      <span className="text-[11px] text-slate-500">
-                        Total Kasus:{" "}
-                        <strong className="text-slate-800">
-                          {item.jumlah_pelanggaran} Kali
-                        </strong>
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusInfo.badge}`}
-                        >
-                          {statusInfo.status}
+                      <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                        <span className="text-xs text-slate-500">
+                          Total kasus{" "}
+                          <span className="font-medium text-slate-800">
+                            {item.jumlah_pelanggaran} kali
+                          </span>
                         </span>
-                        {(item.poin_bersih ?? item.total_poin ?? 0) >= 15 && (
-                          <button
-                            type="button"
-                            onClick={() => setSpModalSiswa(item)}
-                            title="Cetak Surat Panggilan (SP)"
-                            className="px-2 py-0.5 text-[10px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusInfo.badge}`}
                           >
-                            <FileText className="w-3 h-3" />
-                            <span>SP</span>
-                          </button>
-                        )}
+                            {statusInfo.status}
+                          </span>
+                          {poinBersih >= 15 && (
+                            <button
+                              type="button"
+                              onClick={() => setSpModalSiswa(item)}
+                              title="Cetak Surat Panggilan (SP)"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
+                            >
+                              <FileText className="h-3 w-3" />
+                              <span>SP</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    </li>
+                  );
+                })}
+              </ul>
 
-              {!loading && rekapSiswaList.length === 0 && (
-                <div className="col-span-2 py-12 text-center text-slate-400 font-medium text-xs px-4">
-                  Belum ada akumulasi poin tercatat.
-                </div>
-              )}
+              {!loading &&
+                rekapSiswaList.length === 0 &&
+                emptyRow("Belum ada akumulasi poin tercatat.")}
             </div>
 
-            {/* 2. Desktop Table View (>= lg) */}
-            <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[750px]">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+            {/* 2. Tabel (>= lg) */}
+            <div className="hidden w-full min-w-0 max-w-full overflow-x-auto lg:block">
+              <table className="w-full min-w-[750px] text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-4 py-3 text-center w-12 font-bold text-[11px] text-slate-600 uppercase tracking-wider">
-                      No
-                    </th>
+                    <th className={`${thCls} w-12 text-center`}>No</th>
                     <SortableTh
                       label="Nama Siswa"
                       field="nama_siswa"
@@ -1033,12 +1042,8 @@ export default function BukuPelanggaranTab({
                       sortDir={sortDirectionRekap}
                       onSort={handleSortRekap}
                     />
-                    <th className="px-4 py-3 text-center text-rose-600 font-bold text-[11px] uppercase tracking-wider">
-                      Poin Pelanggaran
-                    </th>
-                    <th className="px-4 py-3 text-center text-emerald-600 font-bold text-[11px] uppercase tracking-wider">
-                      Poin Prestasi
-                    </th>
+                    <th className={`${thCls} text-center`}>Poin Pelanggaran</th>
+                    <th className={`${thCls} text-center`}>Poin Prestasi</th>
                     <SortableTh
                       label="Poin Bersih"
                       field="total_poin"
@@ -1047,12 +1052,8 @@ export default function BukuPelanggaranTab({
                       onSort={handleSortRekap}
                       align="center"
                     />
-                    <th className="px-4 py-3 font-bold text-[11px] text-slate-600 uppercase tracking-wider">
-                      Status Pembinaan
-                    </th>
-                    <th className="px-4 py-3 text-center font-bold text-[11px] text-slate-600 uppercase tracking-wider">
-                      Aksi
-                    </th>
+                    <th className={thCls}>Status Pembinaan</th>
+                    <th className={`${thCls} text-center`}>Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1063,55 +1064,52 @@ export default function BukuPelanggaranTab({
                     return (
                       <tr
                         key={idx}
-                        className="hover:bg-slate-50/80 transition-colors"
+                        className="transition-colors hover:bg-slate-50/70"
                       >
-                        <td className="px-4 py-3 text-center font-bold text-slate-400">
+                        <td className="px-4 py-3 text-center text-xs tabular-nums text-slate-400">
                           {actualNo}
                         </td>
-                        <td className="px-4 py-3 font-bold text-slate-900">
+                        <td className="px-4 py-3 font-medium text-slate-900">
                           {item.nama_siswa}
                         </td>
-                        <td className="px-4 py-3 font-mono text-slate-500">
+                        <td className="px-4 py-3 font-mono text-xs text-slate-500">
                           {item.nis}
                         </td>
-                        <td className="px-4 py-3 font-medium text-slate-700">
+                        <td className="px-4 py-3 text-slate-700">
                           {item.kelas}
                         </td>
-                        <td className="px-4 py-3 text-center font-bold text-rose-600">
+                        <td className="px-4 py-3 text-center tabular-nums text-rose-600">
                           {item.total_poin_pelanggaran ??
                             item.total_pelanggaran ??
                             item.total_poin}
                         </td>
-                        <td className="px-4 py-3 text-center font-bold text-emerald-600">
-                          +{item.total_poin_prestasi ?? item.total_prestasi ?? 0}
+                        <td className="px-4 py-3 text-center tabular-nums text-emerald-600">
+                          +
+                          {item.total_poin_prestasi ?? item.total_prestasi ?? 0}
                         </td>
-                        <td className="px-4 py-3 text-center font-black text-slate-900 text-sm">
-                          <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200">
-                            {poinBersih} Poin
-                          </span>
+                        <td className="px-4 py-3 text-center font-semibold tabular-nums text-slate-900">
+                          {poinBersih}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
+                        <td className="whitespace-nowrap px-4 py-3">
                           <span
-                            className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${statusInfo.badge}`}
+                            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusInfo.badge}`}
                           >
                             {statusInfo.status}
                           </span>
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-center">
+                        <td className="whitespace-nowrap px-4 py-3 text-center">
                           {poinBersih >= 15 ? (
                             <button
                               type="button"
                               onClick={() => setSpModalSiswa(item)}
                               title="Cetak Surat Panggilan Orang Tua (SP)"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-all shadow-2xs hover:shadow-xs active:scale-95 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
                             >
-                              <FileText className="w-3.5 h-3.5 text-blue-600" />
+                              <FileText className="h-3.5 w-3.5" />
                               <span>Cetak SP</span>
                             </button>
                           ) : (
-                            <span className="text-[11px] text-slate-400 font-medium italic">
-                              -
-                            </span>
+                            <span className="text-xs text-slate-300">–</span>
                           )}
                         </td>
                       </tr>
@@ -1120,11 +1118,8 @@ export default function BukuPelanggaranTab({
 
                   {!loading && rekapSiswaList.length === 0 && (
                     <tr>
-                      <td
-                        colSpan={9}
-                        className="px-4 py-8 text-center text-slate-400"
-                      >
-                        Belum ada akumulasi poin tercatat.
+                      <td colSpan={9}>
+                        {emptyRow("Belum ada akumulasi poin tercatat.")}
                       </td>
                     </tr>
                   )}
@@ -1134,7 +1129,6 @@ export default function BukuPelanggaranTab({
           </div>
         )}
 
-        {/* Footer Navigasi Halaman Bawah SubTab 2 */}
         <DashboardPagination
           displayLimit={displayLimit}
           setDisplayLimit={setDisplayLimit}
@@ -1150,7 +1144,7 @@ export default function BukuPelanggaranTab({
         />
       </div>
 
-      {/* Modal Detail & Cetak Tiket Pelanggaran */}
+      {/* Detail & cetak slip pelanggaran */}
       <Sheet
         isOpen={Boolean(selectedDetail)}
         onClose={() => setSelectedDetail(null)}
@@ -1167,52 +1161,51 @@ export default function BukuPelanggaranTab({
               onClose={() => setSelectedDetail(null)}
             />
             <SheetBody>
-              <div className="space-y-4">
-                <div className="space-y-3 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
-                  <div className="flex justify-between border-b border-slate-200 pb-2">
-                    <span className="text-slate-400">Waktu Kejadian</span>
-                    <span className="font-bold text-slate-800">
+              <div className="space-y-5">
+                <dl className="divide-y divide-slate-100 text-sm">
+                  <div className="flex justify-between gap-4 py-2.5">
+                    <dt className="text-slate-500">Waktu kejadian</dt>
+                    <dd className="text-right text-slate-900">
                       {selectedDetail.tanggal_waktu_formatted}
-                    </span>
+                    </dd>
                   </div>
-                  <div className="flex justify-between border-b border-slate-200 pb-2">
-                    <span className="text-slate-400">Nama Siswa</span>
-                    <span className="font-bold text-slate-900">
+                  <div className="flex justify-between gap-4 py-2.5">
+                    <dt className="text-slate-500">Nama siswa</dt>
+                    <dd className="text-right font-medium text-slate-900">
                       {selectedDetail.nama_siswa}
-                    </span>
+                    </dd>
                   </div>
-                  <div className="flex justify-between border-b border-slate-200 pb-2">
-                    <span className="text-slate-400">NIS & Kelas</span>
-                    <span className="font-semibold text-slate-800">
-                      {selectedDetail.nis} • {selectedDetail.kelas}
-                    </span>
+                  <div className="flex justify-between gap-4 py-2.5">
+                    <dt className="text-slate-500">NIS & kelas</dt>
+                    <dd className="text-right text-slate-900">
+                      {selectedDetail.nis} · {selectedDetail.kelas}
+                    </dd>
                   </div>
-                  <div className="flex justify-between border-b border-slate-200 pb-2">
-                    <span className="text-slate-400">Guru / Tendik Penegur</span>
-                    <span className="font-bold text-slate-800">
+                  <div className="flex justify-between gap-4 py-2.5">
+                    <dt className="text-slate-500">Guru / tendik penegur</dt>
+                    <dd className="text-right text-slate-900">
                       {selectedDetail.nama_penanggung_jawab}
-                    </span>
+                    </dd>
                   </div>
-                  <div className="space-y-1 border-b border-slate-200 pb-2">
-                    <span className="text-slate-400 block">Jenis Pelanggaran</span>
-                    <span className="font-bold text-slate-900 block leading-relaxed">
+                  <div className="space-y-1 py-2.5">
+                    <dt className="text-slate-500">Jenis pelanggaran</dt>
+                    <dd className="leading-relaxed text-slate-900">
                       {selectedDetail.jenis_pelanggaran}
-                    </span>
+                    </dd>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-400">Bobot Poin</span>
-                    <span className="text-base font-black text-rose-600">
-                      +{selectedDetail.poin} Poin
-                    </span>
+                  <div className="flex items-center justify-between gap-4 py-2.5">
+                    <dt className="text-slate-500">Bobot poin</dt>
+                    <dd className="text-base font-semibold tabular-nums text-slate-900">
+                      +{selectedDetail.poin} poin
+                    </dd>
                   </div>
-                </div>
+                </dl>
 
-                {/* Tanda Tangan */}
                 <div>
-                  <span className="text-xs font-bold text-slate-700 block mb-1">
-                    Tanda Tangan Digital Pengakuan Siswa
-                  </span>
-                  <div className="w-full h-28 border border-slate-200 bg-white rounded-2xl flex items-center justify-center p-2 shadow-inner">
+                  <p className="mb-1.5 text-xs text-slate-500">
+                    Tanda tangan digital pengakuan siswa
+                  </p>
+                  <div className="flex h-28 w-full items-center justify-center rounded-md border border-slate-200 bg-white p-2">
                     {selectedDetail.tanda_tangan_siswa ? (
                       <img
                         src={selectedDetail.tanda_tangan_siswa}
@@ -1220,12 +1213,12 @@ export default function BukuPelanggaranTab({
                         className="max-h-full object-contain"
                       />
                     ) : (
-                      <div className="text-center p-2">
-                        <p className="text-xs text-slate-500 font-medium">
+                      <div className="p-2 text-center">
+                        <p className="text-sm text-slate-600">
                           Siswa belum membuat tanda tangan digital
                         </p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          (Tercatat otomatis via Verifikasi Biometrik Wajah)
+                        <p className="mt-0.5 text-xs text-slate-400">
+                          Tercatat otomatis via verifikasi biometrik wajah
                         </p>
                       </div>
                     )}
@@ -1236,15 +1229,12 @@ export default function BukuPelanggaranTab({
             <SheetFooter>
               <Button
                 variant="outline"
-                icon={<Printer className="w-4 h-4" />}
+                icon={<Printer className="h-4 w-4" />}
                 onClick={() => window.print()}
               >
                 Cetak Slip
               </Button>
-              <Button
-                variant="soft"
-                onClick={() => setSelectedDetail(null)}
-              >
+              <Button variant="soft" onClick={() => setSelectedDetail(null)}>
                 Tutup
               </Button>
             </SheetFooter>
@@ -1252,7 +1242,7 @@ export default function BukuPelanggaranTab({
         )}
       </Sheet>
 
-      {/* Modal Konfirmasi Hapus */}
+      {/* Konfirmasi hapus */}
       <Sheet
         isOpen={Boolean(deleteConfirmItem)}
         onClose={() => setDeleteConfirmItem(null)}
@@ -1268,12 +1258,13 @@ export default function BukuPelanggaranTab({
               onClose={() => setDeleteConfirmItem(null)}
             />
             <SheetBody>
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p className="text-sm leading-relaxed text-slate-600">
                 Hapus catatan pelanggaran untuk{" "}
-                <strong className="text-slate-800">
+                <strong className="font-medium text-slate-900">
                   {deleteConfirmItem.nama_siswa}
                 </strong>{" "}
-                ({deleteConfirmItem.poin} poin)? Akumulasi poin siswa akan otomatis disesuaikan di sistem.
+                ({deleteConfirmItem.poin} poin)? Akumulasi poin siswa akan
+                otomatis disesuaikan di sistem.
               </p>
             </SheetBody>
             <SheetFooter>
@@ -1296,7 +1287,7 @@ export default function BukuPelanggaranTab({
         )}
       </Sheet>
 
-      {/* Modal Cetak Surat Panggilan (SP) Orang Tua Siswa */}
+      {/* Cetak Surat Panggilan (SP) orang tua */}
       {spModalSiswa && (
         <ModalCetakSuratPanggilan
           isOpen={Boolean(spModalSiswa)}

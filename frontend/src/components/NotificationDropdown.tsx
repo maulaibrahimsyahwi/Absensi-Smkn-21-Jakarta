@@ -13,14 +13,12 @@ import {
   Check,
   Trash2,
   ChevronRight,
-  FileText,
   Wifi,
   ShieldAlert,
   AlertTriangle,
   Ticket,
   BookOpen,
   UserCheck,
-  X,
 } from "lucide-react";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import Sheet from "./ui/Sheet";
@@ -45,13 +43,6 @@ export interface NotificationItemData {
   action_label?: string;
   action_url?: string;
   [key: string]: any;
-}
-
-interface CategoryStyles {
-  cardBg: string;
-  iconBg: string;
-  titleColor: string;
-  badgeBg: string;
 }
 
 /**
@@ -84,12 +75,9 @@ function formatWaktu(waktuStr?: string): string {
 }
 
 /**
- * Mengambil styling warna kartu, ikon, dan badge berdasarkan kategori notifikasi
+ * Satu-satunya penanda kategori: titik warna kecil di samping judul.
  */
-function getCategoryStyles(
-  notif: NotificationItemData,
-  unread: boolean,
-): CategoryStyles {
+function getCategoryDot(notif: NotificationItemData): string {
   const cat =
     notif.category ||
     (notif.status_pengajuan === "Disetujui"
@@ -102,42 +90,14 @@ function getCategoryStyles(
 
   switch (cat) {
     case "success":
-      return {
-        cardBg: unread
-          ? "bg-emerald-50/70 hover:bg-emerald-50/90 border-l-emerald-500 font-medium"
-          : "bg-white hover:bg-slate-50/80 border-l-transparent text-slate-600",
-        iconBg: "bg-emerald-600 text-white",
-        titleColor: "text-emerald-950",
-        badgeBg: "bg-emerald-100 text-emerald-800 border-emerald-200",
-      };
+      return "bg-emerald-500";
     case "danger":
-      return {
-        cardBg: unread
-          ? "bg-rose-50/70 hover:bg-rose-50/90 border-l-rose-500 font-medium"
-          : "bg-white hover:bg-slate-50/80 border-l-transparent text-slate-600",
-        iconBg: "bg-rose-600 text-white",
-        titleColor: "text-rose-950",
-        badgeBg: "bg-rose-100 text-rose-800 border-rose-200",
-      };
+      return "bg-rose-500";
     case "warning":
-      return {
-        cardBg: unread
-          ? "bg-amber-50/70 hover:bg-amber-50/90 border-l-amber-500 font-medium"
-          : "bg-white hover:bg-slate-50/80 border-l-transparent text-slate-600",
-        iconBg: "bg-amber-500 text-white",
-        titleColor: "text-amber-950",
-        badgeBg: "bg-amber-100 text-amber-800 border-amber-200",
-      };
+      return "bg-amber-500";
     case "info":
     default:
-      return {
-        cardBg: unread
-          ? "bg-blue-50/70 hover:bg-blue-50/90 border-l-blue-500 font-medium"
-          : "bg-white hover:bg-slate-50/80 border-l-transparent text-slate-600",
-        iconBg: "bg-blue-600 text-white",
-        titleColor: "text-blue-950",
-        badgeBg: "bg-blue-100 text-blue-800 border-blue-200",
-      };
+      return "bg-blue-500";
   }
 }
 
@@ -189,7 +149,7 @@ interface SwipeableNotificationItemProps {
 }
 
 /**
- * Komponen Notifikasi yang Mendukung Gesture Slide (Geser Kiri: Baca, Geser Kanan: Hapus)
+ * Notifikasi dengan gesture geser (geser kanan: hapus, geser kiri: tandai dibaca)
  */
 function SwipeableNotificationItem({
   notif,
@@ -213,12 +173,11 @@ function SwipeableNotificationItem({
     locked: null,
   });
 
-  const styles = getCategoryStyles(notif, unread);
+  const dot = getCategoryDot(notif);
   const isDisetujui = notif.status_pengajuan === "Disetujui";
   const isDitolak = notif.status_pengajuan === "Ditolak";
-  const isMenunggu = notif.status_pengajuan === "Menunggu";
 
-  // Touch Handlers untuk HP & Tablet
+  // Touch handlers untuk HP & tablet
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     touchStartRef.current = {
       x: e.touches[0].clientX,
@@ -255,13 +214,13 @@ function SwipeableNotificationItem({
   const handleTouchEnd = () => {
     if (touchStartRef.current.locked === "horizontal") {
       if (offsetX > 55) {
-        // Slide ke kanan -> Hapus Notifikasi
+        // Geser ke kanan -> hapus
         setIsRemoving(true);
         setTimeout(() => {
           onDelete(notif.id);
         }, 220);
       } else if (offsetX < -55) {
-        // Slide ke kiri -> Tandai Dibaca
+        // Geser ke kiri -> tandai dibaca
         if (unread) {
           onMarkAsRead(notif.id);
         }
@@ -282,30 +241,30 @@ function SwipeableNotificationItem({
 
   return (
     <div className="relative overflow-hidden group">
-      {/* Background Action Underlays untuk Gesture Slide di HP & Tablet */}
+      {/* Latar aksi untuk gesture geser */}
       <div className="absolute inset-0 flex items-center justify-between pointer-events-none select-none">
-        {/* Kiri: Hapus (Merah, muncul saat digeser ke Kanan) */}
+        {/* Kiri: hapus (muncul saat digeser ke kanan) */}
         <div
-          className={`h-full w-1/2 bg-rose-500 flex items-center justify-start pl-4 gap-1.5 text-white font-bold text-xs transition-opacity duration-150 ${
+          className={`h-full w-1/2 bg-rose-600 flex items-center justify-start pl-4 gap-1.5 text-white font-medium text-xs transition-opacity duration-150 ${
             offsetX > 15 ? "opacity-100" : "opacity-0"
           }`}
         >
-          <Trash2 className="w-4 h-4 text-white flex-shrink-0" />
+          <Trash2 className="w-4 h-4 shrink-0" />
           <span>Hapus</span>
         </div>
 
-        {/* Kanan: Tandai Dibaca (Biru, muncul saat digeser ke Kiri) */}
+        {/* Kanan: tandai dibaca (muncul saat digeser ke kiri) */}
         <div
-          className={`h-full w-1/2 bg-blue-600 flex items-center justify-end pr-4 gap-1.5 text-white font-bold text-xs transition-opacity duration-150 ${
+          className={`h-full w-1/2 bg-slate-800 flex items-center justify-end pr-4 gap-1.5 text-white font-medium text-xs transition-opacity duration-150 ${
             offsetX < -15 ? "opacity-100" : "opacity-0"
           }`}
         >
-          <span>Tandai Dibaca</span>
-          <Check className="w-4 h-4 text-white flex-shrink-0" />
+          <span>Tandai dibaca</span>
+          <Check className="w-4 h-4 shrink-0" />
         </div>
       </div>
 
-      {/* Front Card yang bergeser */}
+      {/* Kartu depan yang bergeser */}
       <div
         style={{
           transform: isRemoving
@@ -326,106 +285,106 @@ function SwipeableNotificationItem({
             onMarkAsRead(notif.id);
           }
         }}
-        className={`relative p-3.5 transition-colors border-l-4 select-none cursor-pointer touch-pan-y ${styles.cardBg}`}
+        className={`relative px-4 py-3.5 transition-colors select-none cursor-pointer touch-pan-y ${
+          unread
+            ? "bg-slate-50 hover:bg-slate-100/80"
+            : "bg-white hover:bg-slate-50"
+        }`}
       >
-        <div className="flex items-start gap-2.5">
-          {/* Icon Status */}
-          <div
-            className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 shadow-2xs ${styles.iconBg}`}
-          >
+        <div className="flex items-start gap-3">
+          {/* Ikon */}
+          <div className="w-8 h-8 rounded-md bg-white border border-slate-200 text-slate-500 grid place-items-center shrink-0 mt-0.5">
             {renderNotifIcon(notif)}
           </div>
 
-          {/* Konten Keterangan Notifikasi */}
           <div className="flex-1 min-w-0 space-y-1 text-left">
-            {/* Jika piket/guru, tampilkan nama siswa dan kelas */}
+            {/* Guru piket / admin: tampilkan nama siswa dan kelas */}
             {isPiket && (
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-extrabold text-slate-900 truncate">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-900 truncate">
                   {notif.nama || "Siswa"}
                 </span>
-                <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">
+                <span className="text-[11px] text-slate-500 shrink-0">
                   {notif.kelas || "-"}
                 </span>
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-1.5">
-              <span
-                className={`text-xs font-bold leading-tight ${styles.titleColor}`}
+            {/* Judul + label */}
+            <div className="flex items-start justify-between gap-2">
+              <p
+                className={`text-sm leading-snug ${
+                  unread
+                    ? "font-semibold text-slate-900"
+                    : "font-medium text-slate-700"
+                }`}
               >
+                <span
+                  className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 align-middle ${dot}`}
+                  aria-hidden
+                />
                 {notif.judul ||
                   (isDisetujui
                     ? isPiket
-                      ? "Telah Disetujui"
-                      : "Surat Telah DISETUJUI"
+                      ? "Telah disetujui"
+                      : "Surat telah disetujui"
                     : isDitolak
                       ? isPiket
-                        ? "Pengajuan Ditolak"
-                        : "Pengajuan DITOLAK"
-                      : "Menunggu Verifikasi Guru")}
-              </span>
+                        ? "Pengajuan ditolak"
+                        : "Pengajuan ditolak"
+                      : "Menunggu verifikasi guru")}
+              </p>
 
-              <div className="flex items-center gap-1 flex-shrink-0">
-                {unread && (
-                  <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 border border-blue-200 uppercase">
-                    Baru
-                  </span>
-                )}
-                {(notif.badge || notif.jenis) && (
-                  <span
-                    className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded uppercase border ${styles.badgeBg}`}
-                  >
-                    {notif.badge || notif.jenis}
-                  </span>
-                )}
-              </div>
+              {(notif.badge || notif.jenis) && (
+                <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5 py-px shrink-0">
+                  {notif.badge || notif.jenis}
+                </span>
+              )}
             </div>
 
-            {/* Pesan Utama Notifikasi */}
-            <p className="text-[11px] text-slate-600 font-medium leading-relaxed">
-              {notif.pesan ||
-                (notif.tanggal_mulai ? (
-                  <>
-                    Periode{" "}
-                    <span className="font-semibold text-slate-800">
-                      {notif.tanggal_mulai} s/d {notif.tanggal_selesai}
-                    </span>
-                  </>
-                ) : null)}
-            </p>
-
-            {/* Alasan legacy jika pesan tidak ada */}
-            {notif.alasan && !notif.pesan && (
-              <p className="text-[11px] text-slate-500 italic line-clamp-2">
-                "{notif.alasan}"
+            {/* Pesan utama */}
+            {(notif.pesan || notif.tanggal_mulai) && (
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {notif.pesan ||
+                  (notif.tanggal_mulai ? (
+                    <>
+                      Periode{" "}
+                      <span className="font-medium text-slate-800">
+                        {notif.tanggal_mulai} s/d {notif.tanggal_selesai}
+                      </span>
+                    </>
+                  ) : null)}
               </p>
             )}
 
-            {/* Catatan Khusus dari Guru Penegur / Piket */}
+            {/* Alasan legacy jika pesan tidak ada */}
+            {notif.alasan && !notif.pesan && (
+              <p className="text-xs text-slate-500 line-clamp-2">
+                &ldquo;{notif.alasan}&rdquo;
+              </p>
+            )}
+
+            {/* Catatan dari guru / pihak sekolah */}
             {(notif.catatan || notif.catatan_guru) && !isPiket && (
-              <div className="p-2 rounded-lg bg-white/90 border border-slate-200/80 text-[11px] text-slate-700 mt-1">
-                <span className="font-bold text-slate-900 block mb-0.5">
-                  Catatan Pihak Sekolah
+              <div className="mt-1 rounded-md bg-white border border-slate-200 px-2.5 py-2 text-xs text-slate-700">
+                <span className="block text-[11px] text-slate-500 mb-0.5">
+                  Catatan pihak sekolah
                 </span>
-                <span className="italic text-slate-800">
-                  "{notif.catatan || notif.catatan_guru}"
-                </span>
+                &ldquo;{notif.catatan || notif.catatan_guru}&rdquo;
               </div>
             )}
 
-            {/* Timestamp waktu notifikasi */}
+            {/* Waktu */}
             {notif.waktu && (
-              <div className="flex items-center gap-1 text-[10px] text-slate-400 font-medium pt-0.5">
-                <Clock className="w-3 h-3 text-slate-400" />
-                <span>{formatWaktu(notif.waktu)}</span>
-              </div>
+              <p className="text-[11px] text-slate-400 pt-0.5">
+                {formatWaktu(notif.waktu)}
+              </p>
             )}
 
-            {/* Tombol Aksi Cepat (misal: "Buka Presensi", "Daftar Wajah", dsb.) */}
+            {/* Aksi cepat */}
             {notif.action_label && (
               <div className="pt-1.5 flex items-center justify-between gap-2">
-                <span className="text-[10px] text-slate-500 font-medium truncate">
+                <span className="text-[11px] text-slate-500 truncate">
                   {notif.type === "pjj"
                     ? "Presensi tanpa batasan lokasi"
                     : "Tindakan diperlukan"}
@@ -440,7 +399,7 @@ function SwipeableNotificationItem({
                       onNavigate(notif.action_url || notif);
                     }
                   }}
-                  className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2 py-1 rounded-md shadow-2xs transition-all cursor-pointer flex-shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-800 transition-colors cursor-pointer shrink-0"
                 >
                   <span>{notif.action_label}</span>
                   <ChevronRight className="w-3 h-3" />
@@ -475,7 +434,7 @@ export default function NotificationDropdown({
   dismissedIds: propDismissedIds,
   onDismiss: propOnDismiss,
   onDismissAll: propOnDismissAll,
-  variant = "header", // "header" (hero banner) | "navbar" (navbar putih)
+  variant = "header", // "header" (kepala halaman portal) | "navbar" (lebih kecil)
   align = "right",
   role = "siswa", // "siswa" | "piket" | "admin"
   userId,
@@ -494,7 +453,7 @@ export default function NotificationDropdown({
     ? `smkn21_deleted_notifs_${role}_${userId}`
     : `smkn21_deleted_notifs_${role}`;
 
-  // State notifikasi yang sudah dibaca (tetap ada di riwayat, badge hilang)
+  // Notifikasi yang sudah dibaca (tetap ada di riwayat, penanda hilang)
   const [readIds, setReadIds] = useState<(string | number)[]>(() => {
     try {
       const raw = localStorage.getItem(storageKeyRead);
@@ -504,7 +463,7 @@ export default function NotificationDropdown({
     }
   });
 
-  // State notifikasi yang dihapus dari daftar
+  // Notifikasi yang dihapus dari daftar
   const [deletedIds, setDeletedIds] = useState<(string | number)[]>(() => {
     try {
       const raw = localStorage.getItem(storageKeyDeleted);
@@ -518,7 +477,6 @@ export default function NotificationDropdown({
     }
   });
 
-  // Sinkronisasi ke localStorage saat readIds berubah
   useEffect(() => {
     try {
       localStorage.setItem(storageKeyRead, JSON.stringify(readIds));
@@ -527,7 +485,6 @@ export default function NotificationDropdown({
     }
   }, [readIds, storageKeyRead]);
 
-  // Sinkronisasi ke localStorage saat deletedIds berubah
   useEffect(() => {
     try {
       localStorage.setItem(storageKeyDeleted, JSON.stringify(deletedIds));
@@ -538,12 +495,12 @@ export default function NotificationDropdown({
 
   const [activeTab, setActiveTab] = useState<"semua" | "unread">("semua");
 
-  // Filter notifikasi yang belum dihapus
+  // Notifikasi yang belum dihapus
   const visibleList = useMemo(() => {
     return notifications.filter((item) => !deletedIds.includes(item.id));
   }, [notifications, deletedIds]);
 
-  // Menentukan apakah item tertentu belum dibaca (sesuai kaidah notifikasi)
+  // Apakah item belum dibaca
   const isItemUnread = useCallback(
     (item: NotificationItemData) => {
       if (readIds.includes(item.id)) return false;
@@ -555,12 +512,10 @@ export default function NotificationDropdown({
     [readIds, isPiket],
   );
 
-  // Jumlah notifikasi unread
   const unreadCount = useMemo(() => {
     return visibleList.filter(isItemUnread).length;
   }, [visibleList, isItemUnread]);
 
-  // Daftar notifikasi yang aktif ditampilkan sesuai filter Tab
   const displayedList = useMemo(() => {
     if (activeTab === "unread") {
       return visibleList.filter(isItemUnread);
@@ -568,18 +523,15 @@ export default function NotificationDropdown({
     return visibleList;
   }, [visibleList, activeTab, isItemUnread]);
 
-  // Handler: Tandai satu notifikasi sebagai dibaca
   const handleMarkAsRead = (id: string | number) => {
     setReadIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   };
 
-  // Handler: Tandai semua notifikasi sebagai dibaca
   const handleMarkAllAsRead = () => {
     const allIds = visibleList.map((item) => item.id);
     setReadIds((prev) => Array.from(new Set([...prev, ...allIds])));
   };
 
-  // Handler: Hapus satu notifikasi dari daftar
   const handleDeleteNotif = (id: string | number) => {
     setDeletedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
     if (propOnDismiss) {
@@ -587,7 +539,6 @@ export default function NotificationDropdown({
     }
   };
 
-  // Handler: Hapus semua notifikasi dari daftar
   const handleDeleteAllNotif = () => {
     const allIds = visibleList.map((item) => item.id);
     setDeletedIds((prev) => Array.from(new Set([...prev, ...allIds])));
@@ -596,7 +547,7 @@ export default function NotificationDropdown({
     }
   };
 
-  // Close on outside click (hanya desktop popover, karena di mobile dikontrol backdrop Sheet)
+  // Tutup saat klik di luar (popover desktop; di mobile dikontrol backdrop Sheet)
   useEffect(() => {
     if (!isOpen || !isDesktop) return;
     function handleClickOutside(e: MouseEvent) {
@@ -611,7 +562,7 @@ export default function NotificationDropdown({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isOpen, isDesktop]);
 
-  // Close on Escape (desktop popover; mobile Sheet menangani Escape mandiri)
+  // Tutup dengan Escape (popover desktop; Sheet mobile menangani sendiri)
   useEffect(() => {
     if (!isOpen || !isDesktop) return;
     function handleKeyDown(e: KeyboardEvent) {
@@ -621,58 +572,55 @@ export default function NotificationDropdown({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, isDesktop]);
 
-  // Styling tombol pemicu lonceng berdasarkan varian
+  // Tombol lonceng: terang, cocok di latar putih
   const buttonClasses =
     variant === "header"
-      ? `relative p-2.5 rounded-2xl backdrop-blur-md transition-colors duration-150 cursor-pointer border ${
+      ? `relative p-2.5 rounded-lg border transition-colors cursor-pointer ${
           isOpen
-            ? "bg-white text-blue-900 shadow-md border-white"
-            : "bg-white/15 hover:bg-white/25 text-white border-white/20 shadow-xs"
+            ? "bg-slate-900 text-white border-slate-900"
+            : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
         }`
-      : `relative p-2 rounded-xl border transition-colors duration-150 cursor-pointer ${
+      : `relative p-2 rounded-lg border transition-colors cursor-pointer ${
           isOpen
-            ? "bg-blue-50 text-blue-600 border-blue-300 shadow-xs"
-            : "bg-slate-100 hover:bg-slate-200/80 text-slate-700 border-slate-200"
+            ? "bg-slate-100 text-slate-900 border-slate-300"
+            : "bg-white hover:bg-slate-50 text-slate-600 border-slate-200"
         }`;
+
+  const heading =
+    role === "admin"
+      ? "Notifikasi administrator"
+      : role === "piket"
+        ? "Notifikasi guru piket"
+        : "Notifikasi";
 
   const renderNotificationContent = () => (
     <>
-      {/* Header Dropdown */}
-      <div className="p-3.5 sm:p-4 bg-gradient-to-r from-slate-50 to-blue-50/40 border-b border-slate-200/80">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="p-1.5 rounded-lg bg-blue-600 text-white shadow-2xs shrink-0">
-              <Bell className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h4
-                id="notif-header-title"
-                className="text-xs sm:text-sm font-bold text-slate-800 leading-tight truncate"
-              >
-                {role === "admin"
-                  ? "Pusat Notifikasi Administrator"
-                  : role === "piket"
-                    ? "Pusat Notifikasi Guru Piket"
-                    : "Pusat Notifikasi Siswa"}
-              </h4>
-              <p className="text-[11px] text-slate-500 truncate">
-                {isPiket
-                  ? "Izin siswa menunggu, keterlambatan & dispensasi"
-                  : "Pemberitahuan resmi sekolah & kehadiran"}
-              </p>
-            </div>
+      {/* Header */}
+      <div className="border-b border-slate-200 bg-white">
+        <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h4
+              id="notif-header-title"
+              className="text-sm font-semibold text-slate-900 truncate"
+            >
+              {heading}
+            </h4>
+            <p className="text-xs text-slate-500 truncate">
+              {isPiket
+                ? "Izin menunggu, keterlambatan & dispensasi"
+                : "Pemberitahuan resmi sekolah & kehadiran"}
+            </p>
           </div>
 
-          {/* Aksi Massal Header */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-3 shrink-0 pt-0.5">
             {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={handleMarkAllAsRead}
-                className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer flex-shrink-0"
+                className="text-xs font-medium text-slate-700 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-900 cursor-pointer"
                 title="Tandai semua sebagai sudah dibaca"
               >
-                <span>Baca Semua</span>
+                Baca semua
               </button>
             )}
 
@@ -680,71 +628,68 @@ export default function NotificationDropdown({
               <button
                 type="button"
                 onClick={handleDeleteAllNotif}
-                className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-400 hover:text-rose-600 transition-colors cursor-pointer flex-shrink-0"
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
                 title="Hapus semua notifikasi dari daftar"
               >
-                <Trash2 className="w-3 h-3" />
+                <Trash2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Hapus</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Tab Filter: Semua vs Belum Dibaca */}
-        <div className="flex items-center gap-2 pt-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab("semua")}
-            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              activeTab === "semua"
-                ? "bg-white text-blue-700 shadow-xs border border-slate-200"
-                : "text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            Semua{" "}
-            {visibleList.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">
-                {visibleList.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("unread")}
-            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activeTab === "unread"
-                ? "bg-white text-blue-700 shadow-xs border border-slate-200"
-                : "text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            <span>Belum Dibaca</span>
-            {unreadCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-black">
-                {unreadCount}
-              </span>
-            )}
-          </button>
+        {/* Tab */}
+        <div className="px-4 flex items-center gap-5" role="tablist">
+          {(
+            [
+              { id: "semua", label: "Semua", count: visibleList.length },
+              { id: "unread", label: "Belum dibaca", count: unreadCount },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`py-2 -mb-px text-xs font-medium border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                activeTab === tab.id
+                  ? "border-slate-900 text-slate-900"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <span>{tab.label}</span>
+              {tab.count > 0 && (
+                <span
+                  className={`tabular-nums ${
+                    tab.id === "unread" ? "text-rose-600" : "text-slate-400"
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Daftar Notifikasi */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 custom-scrollbar max-h-[60vh] sm:max-h-96">
+      {/* Daftar notifikasi */}
+      <div className="flex-1 overflow-y-auto divide-y divide-slate-200 custom-scrollbar max-h-[60vh] sm:max-h-96">
         {displayedList.length === 0 ? (
-          <div className="p-8 text-center text-slate-400">
-            <FileText className="w-9 h-9 mx-auto mb-2 text-slate-300 stroke-1" />
-            <p className="text-xs font-semibold text-slate-600">
+          <div className="px-6 py-12 text-center">
+            <p className="text-sm font-medium text-slate-900">
               {activeTab === "unread"
-                ? "Semua Notifikasi Telah Dibaca"
+                ? "Semua sudah dibaca"
                 : isPiket
-                  ? "Belum Ada Aktivitas Piket"
-                  : "Tidak Ada Notifikasi"}
+                  ? "Belum ada aktivitas piket"
+                  : "Tidak ada notifikasi"}
             </p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto leading-relaxed">
               {activeTab === "unread"
-                ? "Bagus! Tidak ada pemberitahuan baru yang memerlukan perhatian Anda."
+                ? "Tidak ada pemberitahuan baru yang perlu perhatian Anda."
                 : isPiket
                   ? "Izin yang menunggu verifikasi atau keterlambatan siswa hari ini akan tampil di sini."
-                  : "Semua pemberitahuan sekolah dan aktivitas telah dibersihkan."}
+                  : "Semua pemberitahuan sekolah telah dibersihkan."}
             </p>
           </div>
         ) : (
@@ -768,41 +713,40 @@ export default function NotificationDropdown({
 
   return (
     <div ref={dropdownRef} className="relative inline-block text-left z-50">
-      {/* Tombol Lonceng Pemicu */}
+      {/* Tombol lonceng */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         title={
           isPiket
-            ? "Verifikasi Izin & Sakit Siswa"
-            : "Pemberitahuan & Pusat Notifikasi Siswa"
+            ? "Verifikasi izin & sakit siswa"
+            : "Pemberitahuan & pusat notifikasi"
         }
         className={buttonClasses}
         aria-expanded={isOpen}
+        aria-label="Notifikasi"
       >
         <Bell className="w-5 h-5" />
 
-        {/* Counter Badge */}
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] px-1 items-center justify-center rounded-full bg-rose-500 text-[10px] font-black text-white shadow-md ring-2 ring-white animate-in zoom-in-75">
+          <span className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] px-1 items-center justify-center rounded-full bg-rose-500 text-[10px] font-semibold tabular-nums text-white ring-2 ring-white">
             {unreadCount > 9 ? "9+" : unreadCount}
-            <span className="absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75 animate-ping" />
           </span>
         )}
       </button>
 
-      {/* Popover di Desktop (sm+) */}
+      {/* Popover desktop (sm+) */}
       {isOpen && isDesktop && (
         <div
           className={`absolute ${
             align === "right" ? "right-0" : "left-0"
-          } top-full mt-2 w-96 rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 z-[60] text-slate-900`}
+          } top-full mt-2 w-96 rounded-lg bg-white border border-slate-200 shadow-lg overflow-hidden animate-in fade-in duration-150 z-[60] text-slate-900`}
         >
           {renderNotificationContent()}
         </div>
       )}
 
-      {/* Bottom Sheet di Mobile (< sm) */}
+      {/* Bottom sheet mobile (< sm) */}
       {isOpen && !isDesktop && (
         <Sheet
           isOpen={isOpen}

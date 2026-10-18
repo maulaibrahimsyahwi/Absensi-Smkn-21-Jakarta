@@ -7,7 +7,7 @@ from utils.auth_middleware import generate_token, token_required, role_required,
 from collections import defaultdict
 from datetime import datetime, timedelta, date
 import time as time_module
-from utils.helpers import get_holiday_status
+from utils.helpers import get_holiday_status, now_wib
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -35,6 +35,7 @@ def login():
     role_requested = str(data.get('role', '')).strip().lower()
     totp_code = str(data.get('totp_code', '')).strip()
     client_ip = request.remote_addr or '127.0.0.1'
+    device_id = str(data.get('device_id', '')).strip()
 
     # Anti-bot honeypot check (field ini disembunyikan dari manusia)
     if data.get('hp_field') or data.get('website_hp'):
@@ -156,7 +157,7 @@ def login():
             _record_failed_attempt(username, ip_address=client_ip)
             return jsonify({"success": False, "message": "Username atau kata sandi yang Anda masukkan salah."}), 401
         
-        if role_requested in ['admin', 'piket'] and role_requested != user.role:
+        if role_requested in ['admin', 'piket', 'perpus'] and role_requested != user.role:
             return jsonify({
                 "success": False, 
                 "message": f"Akun ini terdaftar sebagai {user.role.upper()}, bukan {role_requested.upper()}."
@@ -184,19 +185,39 @@ def login():
 
         _clear_attempts(username, ip_address=client_ip)
 
-        role_label = "Administrator" if user.role == "admin" else "Guru Piket"
+        role_label = "Administrator" if user.role == "admin" else ("Petugas Perpustakaan" if user.role == "perpus" else "Guru Piket")
 
-        # Multi-Device / Single Active Session: Terbitkan session_token baru & invalidasi sesi HP lain
+        # Validasi Pembatasan 1 Perangkat Khusus Role Perpus (Device Binding)
+        if user.role == "perpus":
+            if not device_id:
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "message": "Identitas perangkat (Device ID) diperlukan untuk akun perpustakaan."
+                }), 400
+            if user.active_device_id and user.active_device_id != device_id:
+                return jsonify({
+                    "status": "error",
+                    "success": False,
+                    "error_code": "DEVICE_LOCKED",
+                    "message": "Akun perpustakaan sedang aktif di perangkat lain. Hubungi Admin jika ingin memindahkan perangkat."
+                }), 403
+            user.active_device_id = device_id
+
+        user.last_active_at = now_wib()
+
+        # Multi-Device / Single Active Session: Terbitkan session_token baru & invalidasi sesi HP/komputer lain
         old_session = user.active_session_token
         new_session = secrets.token_hex(16)
         user.active_session_token = new_session
+        user.last_login_device = device_id or f"ip_{client_ip}"
 
         if old_session:
             record_audit_log(
                 user_id=user.id,
                 role=user.role,
                 action='SESSION_OVERRIDDEN',
-                details=f"Sesi login staf {user.nama} ({user.username}) di perangkat sebelumnya telah dihentikan karena login baru dari IP {client_ip}",
+                details=f"Sesi login staf {user.nama} ({user.username}) di perangkat sebelumnya telah dihentikan karena login baru dari IP {client_ip} / Perangkat {user.last_login_device}",
                 ip_address=client_ip
             )
         must_change_pass = bool(getattr(user, 'must_change_password', False))
@@ -206,9 +227,12 @@ def login():
         token = generate_token(user_id=user.id, role=user.role, identifier=user.username, session_token=new_session)
 
         return jsonify({
+            "status": "success",
             "success": True,
             "message": f"Login berhasil sebagai {role_label} ({user.nama}).",
             "token": token,
+            "role": user.role,
+            "redirect_url": "/perpus" if user.role == "perpus" else ("/portal-admin" if user.role == "admin" else "/portal-piket"),
             "session_token": new_session,
             "must_change_password": must_change_pass,
             "has_signature": bool(user.tanda_tangan),
@@ -220,7 +244,10 @@ def login():
                 "has_signature": bool(user.tanda_tangan),
                 "foto_profil": user.foto_profil,
                 "two_factor_enabled": bool(user.two_factor_enabled),
-                "must_change_password": must_change_pass
+                "must_change_password": must_change_pass,
+                "last_login_device": getattr(user, 'last_login_device', None),
+                "active_device_id": getattr(user, 'active_device_id', None),
+                "last_active_at": user.last_active_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(user, 'last_active_at', None) else None,
             }
         })
 
@@ -232,7 +259,7 @@ def login():
             if user_staf:
                 return jsonify({
                     "success": False, 
-                    "message": f"Akun '{username}' terdaftar sebagai Guru Piket / Admin. Silakan pilih tab 'Guru Piket & Admin' di atas."
+                    "message": f"Akun '{username}' terdaftar sebagai Guru Piket / Admin / Petugas. Silakan pilih tab 'Guru Piket & Admin' di atas."
                 }), 400
             _record_failed_attempt(username, ip_address=client_ip)
             return jsonify({
@@ -241,8 +268,8 @@ def login():
             }), 404
         return handle_siswa_login(siswa)
 
-    # 2. Jika request dari tab Staf (Guru Piket & Admin)
-    elif role_requested in ['staf', 'piket', 'admin']:
+    # 2. Jika request dari tab Staf (Guru Piket, Admin & Petugas Perpus)
+    elif role_requested in ['staf', 'piket', 'admin', 'perpus']:
         user = User.query.filter_by(username=username).first()
         if not user:
             siswa = Siswa.query.filter_by(nis=username).first()
@@ -254,7 +281,7 @@ def login():
             _record_failed_attempt(username, ip_address=client_ip)
             return jsonify({
                 "success": False, 
-                "message": "Akun Guru Piket / Admin dengan username tersebut tidak ditemukan."
+                "message": "Akun Guru Piket / Admin / Petugas Perpus dengan username tersebut tidak ditemukan."
             }), 404
         return handle_user_login(user)
 
@@ -1121,10 +1148,12 @@ def logout():
             user = User.query.get(user_id)
             if user:
                 user.active_session_token = None
+                if user.role == "perpus":
+                    user.active_device_id = None
 
         db.session.commit()
         invalidate_account_cache(role, user_id)
-        return jsonify({"success": True, "message": "Berhasil logout dan sesi aktif telah dicabut."}), 200
+        return jsonify({"status": "success", "success": True, "message": "Berhasil keluar dan kunci perangkat dilepas."}), 200
     except Exception as e:
         db.session.rollback()
         return jsonify({"success": False, "message": f"Gagal logout: {str(e)}"}), 500

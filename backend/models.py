@@ -14,13 +14,16 @@ class User(db.Model):
     username = db.Column(db.String(50), unique=True, nullable=False, index=True)
     password = db.Column(db.String(255), nullable=False)
     nama = db.Column(db.String(100), nullable=False)
-    role = db.Column(db.String(20), nullable=False, default="piket")  # "admin" atau "piket"
+    role = db.Column(db.String(20), nullable=False, default="piket")  # "admin", "piket", atau "perpus"
     tanda_tangan = db.Column(db.Text, nullable=True)  # Base64 PNG signature
     foto_profil = db.Column(db.Text, nullable=True)   # Base64 JPEG/PNG avatar foto profil
     two_factor_secret = db.Column(db.Text, nullable=True)
     two_factor_enabled = db.Column(db.Boolean, default=False, nullable=False)
     last_totp_step = db.Column(db.BigInteger, nullable=True)  # Anti-Replay protection counter
     active_session_token = db.Column(db.String(128), nullable=True)  # Single Active Session Token
+    last_login_device = db.Column(db.String(64), nullable=True)  # ID unik perangkat / Device ID login
+    active_device_id = db.Column(db.String(128), nullable=True)  # Penguncian 1 perangkat perpus (Device Binding)
+    last_active_at = db.Column(db.DateTime, nullable=True)  # Waktu terakhir perangkat aktif
     must_change_password = db.Column(db.Boolean, default=False, nullable=False)  # Force change password
     created_at = db.Column(db.DateTime, default=now_wib)
 
@@ -48,6 +51,9 @@ class User(db.Model):
             "username": self.username,
             "nama": self.nama,
             "role": self.role,
+            "last_login_device": getattr(self, 'last_login_device', None),
+            "active_device_id": getattr(self, 'active_device_id', None),
+            "last_active_at": self.last_active_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(self, 'last_active_at', None) else None,
             "tanda_tangan": sig,
             "has_signature": bool(self.tanda_tangan),
             "foto_profil": self.foto_profil,

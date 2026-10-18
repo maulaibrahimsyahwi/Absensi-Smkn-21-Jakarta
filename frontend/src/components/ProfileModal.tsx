@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X, LogOut } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import TabInfoProfil from "./profile/TabInfoProfil";
@@ -11,6 +11,24 @@ export interface ProfileModalProps {
   onClose: () => void;
   initialTab?: "profil" | "keamanan" | string;
 }
+
+type TabId = "profil" | "keamanan";
+
+const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
+  { id: "profil", label: "Profil" },
+  { id: "keamanan", label: "Keamanan" },
+];
+
+const KEAMANAN_ALIASES = new Set([
+  "password",
+  "2fa",
+  "keamanan",
+  "idle",
+  "layar",
+]);
+
+const resolveTab = (tab?: string): TabId =>
+  tab && KEAMANAN_ALIASES.has(tab) ? "keamanan" : "profil";
 
 export default function ProfileModal({
   isOpen,
@@ -27,15 +45,9 @@ export default function ProfileModal({
   } = useAuth();
 
   const [confirmLogout, setConfirmLogout] = useState(false);
-
-  const resolveTab = (tab?: string): "profil" | "keamanan" => {
-    if (tab === "password" || tab === "2fa" || tab === "keamanan") {
-      return "keamanan";
-    }
-    return "profil";
-  };
-
-  const [activeTab, setActiveTab] = useState<"profil" | "keamanan">(resolveTab(initialTab));
+  const [activeTab, setActiveTab] = useState<TabId>(resolveTab(initialTab));
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -43,21 +55,44 @@ export default function ProfileModal({
     }
   }, [isOpen, initialTab]);
 
-  const tabs: Array<{ id: "profil" | "keamanan"; label: string }> = [
-    { id: "profil", label: "Profil" },
-    { id: "keamanan", label: "Keamanan" },
-  ];
+  // Pindah tab selalu mulai dari bagian atas panel.
+  useEffect(() => {
+    panelRef.current?.scrollTo({ top: 0 });
+  }, [activeTab]);
+
+  // Navigasi tab dengan keyboard: panah kiri/kanan, Home, End.
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const index = TABS.findIndex((t) => t.id === activeTab);
+    let next = index;
+    if (e.key === "ArrowRight") next = (index + 1) % TABS.length;
+    else if (e.key === "ArrowLeft")
+      next = (index - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = TABS.length - 1;
+    else return;
+    e.preventDefault();
+    setActiveTab(TABS[next].id);
+    tabRefs.current[next]?.focus();
+  };
 
   return (
     <>
-      <Sheet isOpen={isOpen} onClose={onClose} labelledBy="profile-title" size="md">
+      <Sheet
+        isOpen={isOpen}
+        onClose={onClose}
+        labelledBy="profile-title"
+        size="md"
+      >
         <div className="flex shrink-0 items-start justify-between gap-3 px-5 pb-3 pt-3 sm:p-5">
           <div>
-            <h3 id="profile-title" className="text-base font-bold text-slate-900 sm:text-lg">
+            <h3
+              id="profile-title"
+              className="text-base font-bold text-slate-900 sm:text-lg"
+            >
               Pengaturan Akun & Profil
             </h3>
             <p className="text-xs text-slate-500">
-              Profil, biometrik, tanda tangan, dan keamanan
+              Profil, biometrik, tanda tangan, keamanan &amp; idle layar
             </p>
           </div>
           <button
@@ -72,6 +107,7 @@ export default function ProfileModal({
 
         <div
           role="tablist"
+          aria-label="Bagian pengaturan akun"
           className="relative mx-5 mb-3 grid shrink-0 grid-cols-2 rounded-2xl bg-slate-100 p-1 text-sm select-none"
         >
           <span
@@ -80,38 +116,57 @@ export default function ProfileModal({
               activeTab === "keamanan" ? "translate-x-full" : ""
             }`}
           />
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`relative z-10 py-2 text-center text-xs font-bold transition-colors cursor-pointer ${
-                activeTab === tab.id
-                  ? "text-slate-900"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          {TABS.map((tab, i) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[i] = el;
+                }}
+                id={`profile-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`profile-panel-${tab.id}`}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={handleTabKeyDown}
+                className={`relative z-10 min-h-11 py-2 text-center text-sm font-bold transition-colors cursor-pointer ${
+                  selected
+                    ? "text-slate-900"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="overflow-y-auto px-5 pb-5 sm:pb-6 flex-1">
-          {activeTab === "profil" && (
-            <TabInfoProfil
-              user={user}
-              isSiswa={isSiswa}
-              updateFotoProfil={updateFotoProfil}
-              deleteFotoProfil={deleteFotoProfil}
-              saveSignature={saveSignature}
-            />
-          )}
+        <div
+          ref={panelRef}
+          className="flex-1 overflow-y-auto px-5 pb-5 sm:pb-6"
+        >
+          <div
+            role="tabpanel"
+            id={`profile-panel-${activeTab}`}
+            aria-labelledby={`profile-tab-${activeTab}`}
+          >
+            {activeTab === "profil" && (
+              <TabInfoProfil
+                user={user}
+                isSiswa={isSiswa}
+                updateFotoProfil={updateFotoProfil}
+                deleteFotoProfil={deleteFotoProfil}
+                saveSignature={saveSignature}
+              />
+            )}
 
-          {activeTab === "keamanan" && (
-            <TabKeamanan user={user} updateUserProfile={updateUserProfile} />
-          )}
+            {activeTab === "keamanan" && (
+              <TabKeamanan user={user} updateUserProfile={updateUserProfile} />
+            )}
+          </div>
         </div>
 
         <div className="shrink-0 border-t border-slate-100 px-5 py-3">
@@ -126,12 +181,10 @@ export default function ProfileModal({
         </div>
       </Sheet>
 
+      {/* Batal keluar hanya menutup konfirmasi; pengaturan profil tetap terbuka. */}
       <LogoutConfirm
         isOpen={confirmLogout}
-        onClose={() => {
-          setConfirmLogout(false);
-          onClose();
-        }}
+        onClose={() => setConfirmLogout(false)}
       />
     </>
   );

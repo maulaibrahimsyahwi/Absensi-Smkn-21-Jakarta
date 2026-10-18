@@ -1,6 +1,6 @@
 import type { HolidayStatusResponse } from './libur';
 
-export type UserRole = 'admin' | 'piket' | 'siswa';
+export type UserRole = 'admin' | 'piket' | 'siswa' | 'perpus';
 export type JenisKelamin = 'Laki-laki' | 'Perempuan';
 export type StatusSiswa = 'Aktif' | 'Alumni' | 'Mutasi';
 
@@ -17,6 +17,7 @@ export interface BaseUser {
   tanda_tangan?: string | null;
   has_signature?: boolean;
   two_factor_enabled?: boolean;
+  last_login_device?: string | null;
   // Field opsional pada base untuk mempermudah akses sebelum narrowing
   nis?: string;
   nisn?: string;
@@ -36,7 +37,7 @@ export interface BaseUser {
 }
 
 export interface StaffUser extends BaseUser {
-  role: 'admin' | 'piket';
+  role: 'admin' | 'piket' | 'perpus';
 }
 
 export interface StudentUser extends BaseUser {
@@ -84,7 +85,7 @@ export function normalizeUser(raw: Record<string, unknown>): User {
 
   return {
     ...base,
-    role: role as 'admin' | 'piket',
+    role: role as 'admin' | 'piket' | 'perpus',
   } as StaffUser;
 }
 

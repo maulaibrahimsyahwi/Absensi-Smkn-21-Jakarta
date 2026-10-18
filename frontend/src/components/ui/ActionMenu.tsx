@@ -35,10 +35,7 @@ export default function ActionMenu({
   const list = (
     <div className="p-1.5">
       {groups.map((g, gi) => (
-        <div
-          key={g || gi}
-          className={gi > 0 ? "mt-1.5 border-t border-slate-100 pt-1.5" : ""}
-        >
+        <div key={g || gi} className={gi > 0 ? "" : ""}>
           {visible
             .filter((i) => (i.group ?? "") === g)
             .map((i) => (

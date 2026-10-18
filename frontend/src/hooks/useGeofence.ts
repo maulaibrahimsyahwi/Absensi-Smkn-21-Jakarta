@@ -40,6 +40,7 @@ export interface UseGeofenceReturn {
   geoState: GeoState;
   setGeoState: Dispatch<SetStateAction<GeoState>>;
   checkGeofence: () => Promise<void>;
+  simulateLocation: (inside?: boolean) => void;
   isGpsValid: boolean;
   isGpsWaiting: boolean;
   isGpsBlocked: boolean;
@@ -116,6 +117,50 @@ export function useGeofence(targetCoordinates: TargetCoordinates): UseGeofenceRe
     targetCoordinates.polygon,
   ]);
 
+  const simulateLocation = useCallback(
+    (inside: boolean = true) => {
+      if (inside) {
+        setGeoState({
+          loading: false,
+          latitude: targetCoordinates.latitude,
+          longitude: targetCoordinates.longitude,
+          accuracy: 8,
+          distanceMeters: 5,
+          isWithinRadius: true,
+          insidePolygon: true,
+          error: null,
+          simulated: true,
+          isMock: false,
+          gpsSamples: [
+            {
+              latitude: targetCoordinates.latitude,
+              longitude: targetCoordinates.longitude,
+              accuracy: 8,
+              altitude: 12,
+              speed: 0,
+              timestamp: Date.now(),
+            },
+          ],
+        });
+      } else {
+        setGeoState({
+          loading: false,
+          latitude: targetCoordinates.latitude + 0.05,
+          longitude: targetCoordinates.longitude + 0.05,
+          accuracy: 15,
+          distanceMeters: 5500,
+          isWithinRadius: false,
+          insidePolygon: false,
+          error: null,
+          simulated: true,
+          isMock: false,
+          gpsSamples: null,
+        });
+      }
+    },
+    [targetCoordinates.latitude, targetCoordinates.longitude],
+  );
+
   useEffect(() => {
     checkGeofence();
   }, [checkGeofence]);
@@ -129,6 +174,7 @@ export function useGeofence(targetCoordinates: TargetCoordinates): UseGeofenceRe
     geoState,
     setGeoState,
     checkGeofence,
+    simulateLocation,
     isGpsValid,
     isGpsWaiting,
     isGpsBlocked,

@@ -137,8 +137,15 @@ export default function Login() {
     const fromPath = (location.state as { from?: { pathname?: string } })?.from
       ?.pathname;
 
+    if (currentUser.role === "perpus") {
+      navigate("/perpus", { replace: true });
+      return;
+    }
+
     if (currentUser.role === "admin") {
-      navigate(fromPath || "/portal-admin", { replace: true });
+      const target =
+        fromPath && fromPath !== "/libur" ? fromPath : "/portal-admin";
+      navigate(target, { replace: true });
       return;
     }
 

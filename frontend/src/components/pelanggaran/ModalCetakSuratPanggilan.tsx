@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Printer, X, FileText } from "lucide-react";
+import { SCHOOL_PROFILE } from "../../constants/schoolProfile";
 
 export interface ModalCetakSuratPanggilanProps {
   isOpen: boolean;
@@ -30,7 +31,8 @@ export default function ModalCetakSuratPanggilan({
   });
 
   const [nomorSurat, setNomorSurat] = useState(
-    () => `421.5/0${Math.floor(Math.random() * 80 + 20)}/SMKN.21/${new Date().getFullYear()}`,
+    () =>
+      `421.5/0${Math.floor(Math.random() * 80 + 20)}/SMKN.21/${new Date().getFullYear()}`,
   );
   const [jadwalHariTanggal, setJadwalHariTanggal] = useState(() => {
     const nextDay = new Date();
@@ -43,8 +45,12 @@ export default function ModalCetakSuratPanggilan({
     });
   });
   const [jadwalWaktu, setJadwalWaktu] = useState("08.30 WIB s/d selesai");
-  const [jadwalRuangan, setJadwalRuangan] = useState("Ruang Bimbingan & Konseling (BK) SMKN 21");
-  const [menghadap, setMenghadap] = useState("Guru BK & Tim Kesiswaan SMKN 21 Jakarta");
+  const [jadwalRuangan, setJadwalRuangan] = useState(
+    "Ruang Bimbingan & Konseling (BK) SMKN 21",
+  );
+  const [menghadap, setMenghadap] = useState(
+    "Guru BK & Tim Kesiswaan SMKN 21 Jakarta",
+  );
   const [catatanKhusus] = useState(
     "Mengingat pentingnya koordinasi pembinaan kedisiplinan putra/putri Bapak/Ibu, dimohon kehadiran tepat waktu dan tidak dapat diwakilkan.",
   );
@@ -68,7 +74,7 @@ export default function ModalCetakSuratPanggilan({
                 Pratinjau Surat Pemanggilan Resmi Orang Tua / Wali
               </h3>
               <p className="text-[11px] text-slate-300 truncate">
-                Format Standar Kedinasan SMKN 21 Jakarta • {statusPembinaan} ({totalPoin} Poin)
+                Format Standar Kedinasan SMKN 21 Jakarta
               </p>
             </div>
           </div>
@@ -79,7 +85,7 @@ export default function ModalCetakSuratPanggilan({
               className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 transition shadow-xs cursor-pointer min-h-[36px]"
             >
               <Printer className="w-4 h-4" />
-              <span>Cetak Berkas (Print)</span>
+              <span>Cetak Berkas</span>
             </button>
             <button
               type="button"
@@ -129,19 +135,19 @@ export default function ModalCetakSuratPanggilan({
             {/* KOP SURAT RESMI SMKN 21 */}
             <div className="border-b-4 border-slate-900 pb-3 mb-6 text-center relative">
               <h4 className="text-[12px] sm:text-[13px] font-semibold tracking-wide uppercase text-slate-800">
-                Pemerintah Provinsi Daerah Khusus Ibukota Jakarta
+                {SCHOOL_PROFILE.provinsi}
               </h4>
               <h3 className="text-[13px] sm:text-[14px] font-semibold tracking-wide uppercase text-slate-800">
-                Dinas Pendidikan
+                {SCHOOL_PROFILE.dinas}
               </h3>
               <h2 className="text-[17px] sm:text-[20px] font-black tracking-wider uppercase text-slate-950 font-sans mt-0.5">
-                Sekolah Menengah Kejuruan Negeri 21 Jakarta
+                {SCHOOL_PROFILE.namaResmiKop}
               </h2>
               <p className="text-[11px] text-slate-600 font-sans mt-1">
-                Jl. Siaga Utama, Kemayoran, Jakarta Pusat 10610 • Telepon: (021) 4245582
+                {SCHOOL_PROFILE.alamat} • Telepon: {SCHOOL_PROFILE.telepon}
               </p>
               <p className="text-[10px] text-slate-500 font-sans">
-                Laman: smkn21jakarta.sch.id • Pos-el: smkn21jakarta@gmail.com • NPSN: 20101584
+                Pos-el: {SCHOOL_PROFILE.email} • NPSN: {SCHOOL_PROFILE.npsn}
               </p>
               <div className="mt-2 border-b border-slate-900 w-full"></div>
             </div>
@@ -154,7 +160,8 @@ export default function ModalCetakSuratPanggilan({
                   <span className="font-mono font-semibold">{nomorSurat}</span>
                 </p>
                 <p>
-                  <span className="inline-block w-20">Lampiran</span>: 1 (satu) Berkas Rekam Disiplin
+                  <span className="inline-block w-20">Lampiran</span>: 1 (satu)
+                  Berkas Rekam Disiplin
                 </p>
                 <p>
                   <span className="inline-block w-20">Perihal</span>:{" "}
@@ -181,23 +188,29 @@ export default function ModalCetakSuratPanggilan({
             <div className="space-y-3.5 text-justify text-slate-800 mb-6">
               <p>Dengan hormat,</p>
               <p>
-                Sehubungan dengan evaluasi ketertiban dan kedisiplinan peserta didik di lingkungan
-                Sekolah Menengah Kejuruan Negeri 21 Jakarta, kami memberitahukan bahwa putra/putri
-                Bapak/Ibu:
+                Sehubungan dengan evaluasi ketertiban dan kedisiplinan peserta
+                didik di lingkungan Sekolah Menengah Kejuruan Negeri 21 Jakarta,
+                kami memberitahukan bahwa putra/putri Bapak/Ibu:
               </p>
 
               <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-200 text-xs space-y-1 font-sans my-2">
                 <div className="grid grid-cols-3 gap-1">
                   <span className="text-slate-500">Nama Lengkap</span>
-                  <span className="col-span-2 font-bold text-slate-900">: {siswa.nama}</span>
+                  <span className="col-span-2 font-bold text-slate-900">
+                    : {siswa.nama}
+                  </span>
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   <span className="text-slate-500">NIS / NISN</span>
-                  <span className="col-span-2">: {siswa.nis} / {siswa.nisn || "-"}</span>
+                  <span className="col-span-2">
+                    : {siswa.nis} / {siswa.nisn || "-"}
+                  </span>
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   <span className="text-slate-500">Kelas / Jurusan</span>
-                  <span className="col-span-2 font-semibold">: {siswa.kelas}</span>
+                  <span className="col-span-2 font-semibold">
+                    : {siswa.kelas}
+                  </span>
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   <span className="text-slate-500">Akumulasi Poin</span>
@@ -208,36 +221,45 @@ export default function ModalCetakSuratPanggilan({
               </div>
 
               <p>
-                Berdasarkan Buku Saku Tata Tertib Peserta Didik SMKN 21 Jakarta, akumulasi poin
-                tersebut telah mencapai ambang batas tindak lanjut <strong>{statusPembinaan}</strong>.
-                Oleh karena itu, kami mengharapkan kehadiran Bapak/Ibu Orang Tua/Wali pada:
+                Berdasarkan Buku Saku Tata Tertib Peserta Didik SMKN 21 Jakarta,
+                akumulasi poin tersebut telah mencapai ambang batas tindak
+                lanjut <strong>{statusPembinaan}</strong>. Oleh karena itu, kami
+                mengharapkan kehadiran Bapak/Ibu Orang Tua/Wali pada:
               </p>
 
               {/* Rincian Pertemuan */}
               <div className="pl-6 space-y-1.5 text-xs font-sans">
                 <div className="grid grid-cols-4">
                   <span className="text-slate-600">Hari / Tanggal</span>
-                  <span className="col-span-3 font-semibold">: {jadwalHariTanggal}</span>
+                  <span className="col-span-3 font-semibold">
+                    : {jadwalHariTanggal}
+                  </span>
                 </div>
                 <div className="grid grid-cols-4">
                   <span className="text-slate-600">Pukul</span>
-                  <span className="col-span-3 font-semibold">: {jadwalWaktu}</span>
+                  <span className="col-span-3 font-semibold">
+                    : {jadwalWaktu}
+                  </span>
                 </div>
                 <div className="grid grid-cols-4">
                   <span className="text-slate-600">Tempat</span>
-                  <span className="col-span-3 font-semibold">: {jadwalRuangan}</span>
+                  <span className="col-span-3 font-semibold">
+                    : {jadwalRuangan}
+                  </span>
                 </div>
                 <div className="grid grid-cols-4">
                   <span className="text-slate-600">Menghadap</span>
-                  <span className="col-span-3 font-semibold">: {menghadap}</span>
+                  <span className="col-span-3 font-semibold">
+                    : {menghadap}
+                  </span>
                 </div>
               </div>
 
               <p>{catatanKhusus}</p>
               <p>
-                Demikian surat pemanggilan ini kami sampaikan. Atas perhatian, kehadiran, dan
-                kerja sama Bapak/Ibu demi masa depan pendidikan putra/putri kita, kami ucapkan
-                terima kasih.
+                Demikian surat pemanggilan ini kami sampaikan. Atas perhatian,
+                kehadiran, dan kerja sama Bapak/Ibu demi masa depan pendidikan
+                putra/putri kita, kami ucapkan terima kasih.
               </p>
             </div>
 
@@ -245,36 +267,51 @@ export default function ModalCetakSuratPanggilan({
             <div className="grid grid-cols-2 gap-8 pt-6 text-center text-xs font-sans">
               <div>
                 <p>Mengetahui,</p>
-                <p className="font-semibold text-slate-800">Orang Tua / Wali Siswa</p>
+                <p className="font-semibold text-slate-800">
+                  Orang Tua / Wali Siswa
+                </p>
                 <div className="h-20"></div>
                 <p className="border-b border-slate-900 mx-12 font-bold"></p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Tanda Tangan & Nama Terang</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Tanda Tangan & Nama Terang
+                </p>
               </div>
               <div>
                 <p>Jakarta, {todayStr}</p>
-                <p className="font-semibold text-slate-800">Koordinator Bimbingan Konseling / Kesiswaan</p>
+                <p className="font-semibold text-slate-800">
+                  Koordinator Bimbingan Konseling / Kesiswaan
+                </p>
                 <div className="h-20"></div>
                 <p className="border-b border-slate-900 mx-12 font-bold text-slate-900">
                   Tim Ketertiban & BK SMKN 21
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5">NIP. 19780512 200801 1 012</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  NIP. 19780512 200801 1 012
+                </p>
               </div>
             </div>
 
             {/* Tanda Tangan Mengetahui Kepala Sekolah */}
             <div className="text-center pt-8 text-xs font-sans">
               <p>Mengetahui,</p>
-              <p className="font-semibold text-slate-800">Kepala SMK Negeri 21 Jakarta</p>
+              <p className="font-semibold text-slate-800">
+                Kepala {SCHOOL_PROFILE.nama}
+              </p>
               <div className="h-20"></div>
               <p className="font-bold text-slate-900 underline">
-                Drs. H. Syamsuddin, M.Pd.
+                {SCHOOL_PROFILE.kepsek.nama}
               </p>
-              <p className="text-[11px] text-slate-600">NIP. 19680315 199303 1 004</p>
+              <p className="text-[11px] text-slate-600">
+                NIP. {SCHOOL_PROFILE.kepsek.nipFormatted || SCHOOL_PROFILE.kepsek.nip}
+              </p>
             </div>
 
             {/* Catatan Dokumen */}
             <div className="mt-8 pt-3 border-t border-slate-200 text-[10px] text-slate-400 font-sans flex justify-between items-center">
-              <span>Dicetak otomatis melalui Sistem Kedisiplinan Terintegrasi SMKN 21 Jakarta</span>
+              <span>
+                Dicetak otomatis melalui Sistem Kedisiplinan Terintegrasi SMKN
+                21 Jakarta
+              </span>
               <span>Dokumen Sah Administrasi Kesiswaan</span>
             </div>
           </div>
