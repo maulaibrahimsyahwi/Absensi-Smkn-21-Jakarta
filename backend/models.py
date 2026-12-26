@@ -5,6 +5,9 @@ from config import now_wib, today_wib
 
 db = SQLAlchemy()
 
+# Masa tenggang akses akun Alumni sebelum dihapus otomatis (3 bulan / 90 hari)
+ALUMNI_RETENTION_DAYS = 90
+
 class User(db.Model):
     """
     Model pengguna untuk Staf Admin dan Guru Piket SMKN 21 Jakarta.
@@ -15,6 +18,7 @@ class User(db.Model):
     password = db.Column(db.String(255), nullable=False)
     nama = db.Column(db.String(100), nullable=False)
     role = db.Column(db.String(20), nullable=False, default="piket")  # "admin", "piket", atau "perpus"
+    jenis_kelamin = db.Column(db.String(20), default="Laki-laki", nullable=False)  # "Laki-laki" atau "Perempuan"
     tanda_tangan = db.Column(db.Text, nullable=True)  # Base64 PNG signature
     foto_profil = db.Column(db.Text, nullable=True)   # Base64 JPEG/PNG avatar foto profil
     two_factor_secret = db.Column(db.Text, nullable=True)
@@ -46,17 +50,20 @@ class User(db.Model):
             from utils.crypto_utils import decrypt_field
             sig = decrypt_field(self.tanda_tangan)
 
+        from utils.file_storage import generate_signed_file_url
+
         return {
             "id": self.id,
             "username": self.username,
             "nama": self.nama,
             "role": self.role,
+            "jenis_kelamin": getattr(self, 'jenis_kelamin', 'Laki-laki') or 'Laki-laki',
             "last_login_device": getattr(self, 'last_login_device', None),
             "active_device_id": getattr(self, 'active_device_id', None),
             "last_active_at": self.last_active_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(self, 'last_active_at', None) else None,
             "tanda_tangan": sig,
             "has_signature": bool(self.tanda_tangan),
-            "foto_profil": self.foto_profil,
+            "foto_profil": generate_signed_file_url(self.foto_profil) if self.foto_profil else None,
             "two_factor_enabled": bool(self.two_factor_enabled),
             "must_change_password": bool(getattr(self, 'must_change_password', False)),
             "created_at": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else None
@@ -89,6 +96,9 @@ class Siswa(db.Model):
     medical_exemption_until = db.Column(db.Date, nullable=True)  # Tanggal dispensasi khusus medis biometrik
     medical_exemption_alasan = db.Column(db.String(255), nullable=True)  # Alasan medis (misal: perban wajah, luka bakar, pasca operasi)
     privacy_consent_at = db.Column(db.DateTime, nullable=True)  # Bukti persetujuan pemrosesan biometrik (UU PDP Pasal 22 & 25)
+    twin_group_id = db.Column(db.String(50), nullable=True, index=True)  # Pengelompokan siswa kembar identik
+    is_twin = db.Column(db.Boolean, default=False, nullable=False)  # Penanda siswa kembar (perlu PIN verifikasi di Kiosk)
+    is_ketua_kelas = db.Column(db.Boolean, default=False, nullable=False, index=True)  # Penanda Ketua / Wakil Ketua Kelas (maks 2 per kelas, read-only kehadiran kelas)
     
     def get_encoding(self):
         if self.face_encoding:
@@ -122,14 +132,14 @@ class Siswa(db.Model):
 
     def is_alumni_expired(self):
         """
-        Mengecek apakah masa tenggang akun alumni telah berakhir (> 1 tahun / 365 hari sejak kelulusan).
+        Mengecek apakah masa tenggang akun alumni telah berakhir (>= 3 bulan / 90 hari sejak kelulusan).
         """
         if getattr(self, 'status', 'Aktif') != 'Alumni':
             return False
         if not self.tanggal_lulus:
             return False
         delta = now_wib() - self.tanggal_lulus
-        return delta.days >= 365
+        return delta.days >= ALUMNI_RETENTION_DAYS
 
     def to_dict(self, include_signature=False):
         sample_count = 0
@@ -150,6 +160,8 @@ class Siswa(db.Model):
             from utils.crypto_utils import decrypt_field
             sig = decrypt_field(self.tanda_tangan)
 
+        from utils.file_storage import generate_signed_file_url
+
         return {
             "id": self.id,
             "nis": self.nis,
@@ -162,17 +174,20 @@ class Siswa(db.Model):
             "is_alumni_expired": self.is_alumni_expired(),
             "tanda_tangan": sig,
             "has_signature": bool(self.tanda_tangan),
-            "foto_profil": self.foto_profil,
+            "foto_profil": generate_signed_file_url(self.foto_profil) if self.foto_profil else None,
             "terdaftar": bool(self.face_encoding),
             "sample_count": sample_count,
             "two_factor_enabled": bool(self.two_factor_enabled),
-            "must_change_password": bool(self.must_change_password),
+            "must_change_password": bool(self.must_change_password) or (not self.password),
             "is_deleted": bool(self.is_deleted),
             "medical_exemption_until": self.medical_exemption_until.strftime("%Y-%m-%d") if self.medical_exemption_until else None,
             "medical_exemption_alasan": self.medical_exemption_alasan,
             "is_medical_exempt": bool(self.medical_exemption_until and self.medical_exemption_until >= today_wib()),
             "privacy_consent_at": self.privacy_consent_at.strftime("%Y-%m-%d %H:%M:%S") if self.privacy_consent_at else None,
-            "has_privacy_consent": bool(self.privacy_consent_at)
+            "has_privacy_consent": bool(self.privacy_consent_at),
+            "twin_group_id": self.twin_group_id,
+            "is_twin": bool(self.is_twin),
+            "is_ketua_kelas": bool(getattr(self, 'is_ketua_kelas', False))
         }
 
 
@@ -185,7 +200,7 @@ class AbsensiHarian(db.Model):
     siswa_id = db.Column(db.Integer, db.ForeignKey('siswa.id'), nullable=False, index=True)
     kelas = db.Column(db.String(50), nullable=True, index=True)  # Snapshot kelas historis saat presensi
     waktu = db.Column(db.DateTime, default=now_wib, index=True)
-    status = db.Column(db.String(20), nullable=False)  # "Tepat Waktu", "Terlambat", "Sakit", "Izin", "Hadir (Dispensasi Medis)"
+    status = db.Column(db.String(60), nullable=False)  # "Tepat Waktu", "Terlambat", "Tepat Waktu (PKL)", "Sakit", "Izin", dll
     device_id = db.Column(db.String(64), nullable=True, index=True)  # Fingerprint ID perangkat
     is_flagged_proxy = db.Column(db.Boolean, default=False, nullable=False, index=True)  # Flag indikasi titip absen 1 HP bergantian
     proxy_note = db.Column(db.String(255), nullable=True)  # Rincian peringatan proxy/titip absen
@@ -227,33 +242,72 @@ class AbsensiHarian(db.Model):
 
 class AbsensiPerpustakaan(db.Model):
     """
-    Rekaman kunjungan perpustakaan SMKN 21.
+    Rekaman kunjungan perpustakaan SMKN 21 (Anggota Sekolah maupun Tamu Sekolah).
     """
     __tablename__ = 'absensi_perpustakaan'
     id = db.Column(db.Integer, primary_key=True)
-    siswa_id = db.Column(db.Integer, db.ForeignKey('siswa.id'), nullable=False, index=True)
-    kelas = db.Column(db.String(50), nullable=True, index=True)  # Snapshot kelas historis saat kunjungan
+    siswa_id = db.Column(db.Integer, db.ForeignKey('siswa.id'), nullable=True, index=True)
+    tipe_pengunjung = db.Column(db.String(20), nullable=False, default='anggota', index=True)  # 'anggota' | 'tamu'
+    kelas = db.Column(db.String(50), nullable=True, index=True)  # Snapshot kelas historis saat kunjungan anggota
+    nama_tamu = db.Column(db.String(120), nullable=True)  # Nama lengkap tamu sekolah
+    status_instansi = db.Column(db.String(150), nullable=True)  # Status / asal instansi tamu sekolah
+    kontak_tamu = db.Column(db.String(60), nullable=True)  # Kontak opsional tamu sekolah (No. HP / WhatsApp)
+    tanda_tangan_tamu = db.Column(db.Text, nullable=True)  # Base64 PNG tanda tangan digital tamu (terenkripsi)
     waktu = db.Column(db.DateTime, default=now_wib, index=True)
-    keperluan = db.Column(db.String(100), nullable=False)  # "Meminjam Buku", "Mengembalikan Buku", dll
+    keperluan = db.Column(db.String(200), nullable=False)  # Tujuan kunjungan perpustakaan
     
     siswa = db.relationship('Siswa', backref=db.backref('absensi_perpus', lazy=True))
 
     @property
+    def is_tamu(self):
+        return (self.tipe_pengunjung or 'anggota') == 'tamu' or self.siswa_id is None
+
+    @property
     def nis(self):
+        if self.is_tamu:
+            return "-"
         return self.siswa.nis if self.siswa else "-"
 
     @property
     def nama(self):
+        if self.is_tamu:
+            return self.nama_tamu or "Tamu Sekolah"
         return self.siswa.nama if self.siswa else "Siswa Dihapus"
 
-    def to_dict(self):
+    def to_dict(self, include_signature=False):
+        is_guest = self.is_tamu
+        raw_sig = self.tanda_tangan_tamu
+        if not raw_sig and not is_guest and self.siswa and self.siswa.tanda_tangan:
+            raw_sig = self.siswa.tanda_tangan
+
+        sig = None
+        if include_signature and raw_sig:
+            from utils.crypto_utils import decrypt_field
+            from utils.file_storage import generate_signed_file_url
+            decrypted = decrypt_field(raw_sig)
+            if decrypted and str(decrypted).startswith('/static/uploads/'):
+                sig = generate_signed_file_url(decrypted)
+            else:
+                sig = decrypted
+
+        kelas_display = (
+            (self.status_instansi or self.kelas or "Tamu Sekolah")
+            if is_guest
+            else (self.kelas or (self.siswa.kelas if self.siswa else "-"))
+        )
+
         return {
             "id": self.id,
             "siswa_id": self.siswa_id,
+            "tipe_pengunjung": "tamu" if is_guest else "anggota",
             "nis": self.nis,
             "nama": self.nama,
-            "kelas": self.kelas or (self.siswa.kelas if self.siswa else "-"),
-            "waktu": self.waktu.strftime("%Y-%m-%d %H:%M:%S"),
+            "kelas": kelas_display,
+            "status_instansi": self.status_instansi if is_guest else None,
+            "kontak_tamu": self.kontak_tamu if is_guest else None,
+            "has_signature": bool(raw_sig),
+            "tanda_tangan_tamu": sig,
+            "waktu": self.waktu.strftime("%Y-%m-%d %H:%M:%S") if self.waktu else None,
             "keperluan": self.keperluan
         }
 
@@ -299,6 +353,8 @@ class PengajuanIzin(db.Model):
             from utils.crypto_utils import decrypt_field
             sig = decrypt_field(self.tanda_tangan_siswa)
 
+        from utils.file_storage import generate_signed_file_url
+
         return {
             "id": self.id,
             "siswa_id": self.siswa_id,
@@ -309,7 +365,7 @@ class PengajuanIzin(db.Model):
             "tanggal_mulai": self.tanggal_mulai.strftime("%Y-%m-%d"),
             "tanggal_selesai": self.tanggal_selesai.strftime("%Y-%m-%d"),
             "alasan": self.alasan,
-            "surat_bukti": self.surat_bukti,
+            "surat_bukti": generate_signed_file_url(self.surat_bukti) if self.surat_bukti else None,
             "has_surat_bukti": bool(self.surat_bukti),
             "tanda_tangan_siswa": sig,
             "has_signature": bool(self.tanda_tangan_siswa),
@@ -413,6 +469,12 @@ class PelanggaranSiswa(db.Model):
         ttd = self.tanda_tangan_siswa if include_signature else None
         if not ttd or 'TERCATAT TERLAMBAT' in str(ttd):
             ttd = None
+        else:
+            from utils.crypto_utils import decrypt_field
+            from utils.file_storage import generate_signed_file_url
+            ttd = decrypt_field(ttd)
+            if ttd and str(ttd).startswith('/static/uploads/'):
+                ttd = generate_signed_file_url(ttd)
 
         has_sig = bool(self.tanda_tangan_siswa and 'TERCATAT TERLAMBAT' not in str(self.tanda_tangan_siswa))
 
@@ -494,9 +556,13 @@ class AuditLog(db.Model):
     target_id = db.Column(db.String(50), nullable=True)
     keterangan = db.Column(db.Text, nullable=True)
     ip_address = db.Column(db.String(50), nullable=True)
+    latitude = db.Column(db.Float, nullable=True)
+    longitude = db.Column(db.Float, nullable=True)
+    lokasi = db.Column(db.String(180), nullable=True)
     created_at = db.Column(db.DateTime, default=now_wib, index=True)
 
     def to_dict(self):
+        has_coords = self.latitude is not None and self.longitude is not None
         return {
             "id": self.id,
             "user_id": self.user_id,
@@ -507,6 +573,10 @@ class AuditLog(db.Model):
             "target_id": self.target_id,
             "keterangan": self.keterangan,
             "ip_address": self.ip_address,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "lokasi": self.lokasi,
+            "maps_url": f"https://www.google.com/maps?q={self.latitude:.6f},{self.longitude:.6f}" if has_coords else None,
             "created_at": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else None,
             "created_at_formatted": self.created_at.strftime("%d-%b-%Y %H:%M") if self.created_at else None,
         }
@@ -586,10 +656,13 @@ class PengaturanJadwal(db.Model):
     jam_batas_masuk = db.Column(db.String(10), default="06:30:00", nullable=False)
     jam_batas_jumat = db.Column(db.String(10), default="06:30:00", nullable=False)
     mode_darurat_jaringan = db.Column(db.Boolean, default=False, nullable=False)
+    mode_darurat_activated_at = db.Column(db.DateTime, nullable=True)
+    mode_darurat_deactivated_at = db.Column(db.DateTime, nullable=True)
     toleransi_darurat_menit = db.Column(db.Integer, default=15, nullable=False)
     keterangan = db.Column(db.String(150), default="Jadwal Normal SMKN 21", nullable=True)
     tahun_ajaran = db.Column(db.String(20), default="2026/2027", nullable=False)  # e.g., "2026/2027"
     semester = db.Column(db.String(10), default="Ganjil", nullable=False)  # "Ganjil" atau "Genap"
+    pendaftaran_pkl_dibuka = db.Column(db.Boolean, default=False, nullable=False)  # Sakelar Admin: buka/tutup pendaftaran mandiri PKL Kelas XII
     updated_by = db.Column(db.String(100), nullable=True)
     updated_at = db.Column(db.DateTime, default=now_wib, onupdate=now_wib)
 
@@ -600,14 +673,217 @@ class PengaturanJadwal(db.Model):
             "jam_batas_masuk": self.jam_batas_masuk,
             "jam_batas_jumat": self.jam_batas_jumat,
             "mode_darurat_jaringan": bool(self.mode_darurat_jaringan),
+            "mode_darurat_activated_at": self.mode_darurat_activated_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(self, 'mode_darurat_activated_at', None) else None,
+            "mode_darurat_deactivated_at": self.mode_darurat_deactivated_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(self, 'mode_darurat_deactivated_at', None) else None,
             "toleransi_darurat_menit": self.toleransi_darurat_menit,
             "keterangan": self.keterangan or "Jadwal Normal SMKN 21",
             "tahun_ajaran": self.tahun_ajaran or "2026/2027",
             "semester": self.semester or "Ganjil",
+            "pendaftaran_pkl_dibuka": bool(getattr(self, 'pendaftaran_pkl_dibuka', False)),
             "updated_by": self.updated_by or "-",
             "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M:%S") if self.updated_at else None
         }
 
+class PushSubscription(db.Model):
+    """
+    Model untuk menyimpan Web Push Subscription (PWA Push Notification).
+    Mendukung notifikasi ke Siswa, Guru, atau Admin (misal reminder presensi, dispensasi, status hadir).
+    """
+    __tablename__ = 'push_subscriptions'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, nullable=True, index=True)  # Siswa.id atau Admin.id
+    role = db.Column(db.String(20), default='siswa', nullable=False)  # 'siswa', 'admin', 'guru'
+    endpoint = db.Column(db.Text, nullable=False, unique=True)
+    p256dh = db.Column(db.String(255), nullable=False)
+    auth = db.Column(db.String(255), nullable=False)
+    user_agent = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=now_wib, nullable=False)
+    updated_at = db.Column(db.DateTime, default=now_wib, onupdate=now_wib)
 
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "role": self.role,
+            "endpoint": self.endpoint,
+            "created_at": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else None
+        }
+
+
+class TempatPKL(db.Model):
+    """
+    Master Mitra Dunia Usaha / Dunia Industri (DUDI) tempat magang/PKL siswa Kelas XII SMKN 21 Jakarta.
+    Disimpan sebagai direktori permanen agar menjadi referensi penempatan angkatan berikutnya.
+    """
+    __tablename__ = 'tempat_pkl'
+    id = db.Column(db.Integer, primary_key=True)
+    nama_perusahaan = db.Column(db.String(150), nullable=False, index=True)
+    bidang_usaha = db.Column(db.String(120), nullable=True)
+    jurusan_terkait = db.Column(db.String(100), nullable=True, index=True)  # misal: "PPLG", "AKL, MPLB"
+    alamat = db.Column(db.Text, nullable=True)
+    kota = db.Column(db.String(80), nullable=True)
+    kontak_pic = db.Column(db.String(120), nullable=True)
+    catatan = db.Column(db.Text, nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_by = db.Column(db.String(100), nullable=True)
+    created_at = db.Column(db.DateTime, default=now_wib)
+    updated_at = db.Column(db.DateTime, default=now_wib, onupdate=now_wib)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "nama_perusahaan": self.nama_perusahaan,
+            "bidang_usaha": self.bidang_usaha or "",
+            "jurusan_terkait": self.jurusan_terkait or "",
+            "alamat": self.alamat or "",
+            "kota": self.kota or "",
+            "kontak_pic": self.kontak_pic or "",
+            "catatan": self.catatan or "",
+            "is_active": bool(self.is_active),
+            "created_by": self.created_by or "-",
+            "created_at": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else None,
+            "updated_at": self.updated_at.strftime("%Y-%m-%d %H:%M:%S") if self.updated_at else None,
+        }
+
+
+class PenempatanPKL(db.Model):
+    """
+    Riwayat penempatan PKL per siswa Kelas XII (tetap tersimpan lintas angkatan / alumni sebagai referensi).
+    """
+    __tablename__ = 'penempatan_pkl'
+    id = db.Column(db.Integer, primary_key=True)
+    siswa_id = db.Column(db.Integer, db.ForeignKey('siswa.id'), nullable=False, index=True)
+    tempat_pkl_id = db.Column(db.Integer, db.ForeignKey('tempat_pkl.id'), nullable=False, index=True)
+    tahun_ajaran = db.Column(db.String(20), nullable=False, default="2026/2027", index=True)
+    kelas_saat_pkl = db.Column(db.String(50), nullable=True, index=True)
+    tanggal_mulai = db.Column(db.Date, nullable=False)
+    tanggal_selesai = db.Column(db.Date, nullable=False)
+    pembimbing_sekolah = db.Column(db.String(120), nullable=True)
+    pembimbing_dudi = db.Column(db.String(120), nullable=True)
+    status = db.Column(db.String(20), default="Aktif", nullable=False, index=True)  # "Aktif", "Menunggu", "Ditolak", "Selesai", "Pindah", "Dibatalkan"
+    catatan = db.Column(db.Text, nullable=True)
+    surat_penerimaan = db.Column(db.Text, nullable=True)  # Lampiran opsional foto/PDF surat penerimaan PKL
+    alasan_penolakan = db.Column(db.Text, nullable=True)  # Catatan alasan jika pengajuan ditolak Admin/Piket
+    disetujui_oleh = db.Column(db.String(100), nullable=True)  # Nama Admin/Guru Piket yang menyetujui/menolak
+    created_by = db.Column(db.String(100), nullable=True)
+    created_at = db.Column(db.DateTime, default=now_wib)
+    updated_at = db.Column(db.DateTime, default=now_wib, onupdate=now_wib)
+
+    siswa = db.relationship('Siswa', backref=db.backref('penempatan_pkl', lazy=True))
+    tempat = db.relationship('TempatPKL', backref=db.backref('penempatan_list', lazy=True))
+
+    def to_dict(self):
+        from utils.file_storage import generate_signed_file_url
+        return {
+            "id": self.id,
+            "siswa_id": self.siswa_id,
+            "nis": self.siswa.nis if self.siswa else "-",
+            "nama_siswa": self.siswa.nama if self.siswa else "Siswa Dihapus",
+            "kelas": self.kelas_saat_pkl or (self.siswa.kelas if self.siswa else "-"),
+            "status_siswa": (self.siswa.status if self.siswa else "Aktif"),
+            "tempat_pkl_id": self.tempat_pkl_id,
+            "nama_perusahaan": self.tempat.nama_perusahaan if self.tempat else "-",
+            "bidang_usaha": self.tempat.bidang_usaha if self.tempat else "",
+            "jurusan_terkait": self.tempat.jurusan_terkait if self.tempat else "",
+            "alamat_perusahaan": self.tempat.alamat if self.tempat else "",
+            "kota_perusahaan": self.tempat.kota if self.tempat else "",
+            "tahun_ajaran": self.tahun_ajaran,
+            "tanggal_mulai": self.tanggal_mulai.strftime("%Y-%m-%d") if self.tanggal_mulai else None,
+            "tanggal_selesai": self.tanggal_selesai.strftime("%Y-%m-%d") if self.tanggal_selesai else None,
+            "pembimbing_sekolah": self.pembimbing_sekolah or "",
+            "pembimbing_dudi": self.pembimbing_dudi or "",
+            "status": self.status or "Aktif",
+            "catatan": self.catatan or "",
+            "surat_penerimaan": generate_signed_file_url(self.surat_penerimaan) if self.surat_penerimaan else None,
+            "has_surat_penerimaan": bool(self.surat_penerimaan),
+            "alasan_penolakan": self.alasan_penolakan or "",
+            "disetujui_oleh": self.disetujui_oleh or "",
+            "created_by": self.created_by or "-",
+            "created_at": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else None,
+        }
+
+
+class LogbookPKL(db.Model):
+    """
+    Rekaman presensi wajah + geolocation (bebas lokasi luar sekolah, batas aman s/d 15:00 WIB)
+    dan logbook kegiatan harian siswa PKL Kelas XII (wajib diisi langsung setelah scan wajah).
+    """
+    __tablename__ = 'logbook_pkl'
+    id = db.Column(db.Integer, primary_key=True)
+    penempatan_id = db.Column(db.Integer, db.ForeignKey('penempatan_pkl.id'), nullable=False, index=True)
+    siswa_id = db.Column(db.Integer, db.ForeignKey('siswa.id'), nullable=False, index=True)
+    tanggal = db.Column(db.Date, nullable=False, index=True)
+    waktu_absen = db.Column(db.DateTime, nullable=False, default=now_wib, index=True)
+    status_kehadiran = db.Column(db.String(40), nullable=False, default="Tepat Waktu (PKL)")
+    latitude = db.Column(db.Float, nullable=True)
+    longitude = db.Column(db.Float, nullable=True)
+    accuracy = db.Column(db.Float, nullable=True)
+    kegiatan = db.Column(db.Text, nullable=False)
+    kendala = db.Column(db.Text, nullable=True)
+    foto_kegiatan = db.Column(db.Text, nullable=True)  # Path file aman pada static/uploads/pkl_logbook/
+    catatan_pembimbing = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=now_wib)
+    updated_at = db.Column(db.DateTime, default=now_wib, onupdate=now_wib)
+
+    siswa = db.relationship('Siswa', backref=db.backref('logbook_pkl', lazy=True))
+    penempatan = db.relationship('PenempatanPKL', backref=db.backref('logbook_list', lazy=True))
+
+    def to_dict(self):
+        from utils.file_storage import generate_signed_file_url
+        maps_url = None
+        if self.latitude is not None and self.longitude is not None:
+            maps_url = f"https://www.google.com/maps?q={self.latitude},{self.longitude}"
+        tempat = self.penempatan.tempat if self.penempatan else None
+        return {
+            "id": self.id,
+            "penempatan_id": self.penempatan_id,
+            "siswa_id": self.siswa_id,
+            "nis": self.siswa.nis if self.siswa else "-",
+            "nama_siswa": self.siswa.nama if self.siswa else "Siswa Dihapus",
+            "kelas": (self.penempatan.kelas_saat_pkl if self.penempatan else None) or (self.siswa.kelas if self.siswa else "-"),
+            "nama_perusahaan": tempat.nama_perusahaan if tempat else "-",
+            "kota_perusahaan": tempat.kota if tempat else "",
+            "tanggal": self.tanggal.strftime("%Y-%m-%d") if self.tanggal else None,
+            "waktu_absen": self.waktu_absen.strftime("%Y-%m-%d %H:%M:%S") if self.waktu_absen else None,
+            "jam_absen": self.waktu_absen.strftime("%H:%M:%S") if self.waktu_absen else "-",
+            "status_kehadiran": self.status_kehadiran,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "accuracy": self.accuracy,
+            "maps_url": maps_url,
+            "kegiatan": self.kegiatan,
+            "kendala": self.kendala or "",
+            "foto_kegiatan": generate_signed_file_url(self.foto_kegiatan) if self.foto_kegiatan else None,
+            "has_foto": bool(self.foto_kegiatan),
+            "catatan_pembimbing": self.catatan_pembimbing or "",
+            "created_at": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else None,
+        }
+
+
+class MasterKelas(db.Model):
+    """
+    Master Daftar Kelas & Jurusan SMKN 21 Jakarta (dinamis: dapat ditambah, diubah, dan dihapus Admin).
+    """
+    __tablename__ = 'master_kelas'
+    id = db.Column(db.Integer, primary_key=True)
+    nama = db.Column(db.String(50), unique=True, nullable=False, index=True)  # contoh: "X PPLG 1"
+    tingkat = db.Column(db.String(10), nullable=False, index=True)            # "X", "XI", "XII"
+    jurusan = db.Column(db.String(30), nullable=False, index=True)            # contoh: "PPLG", "AKL", "MPLB", "BR"
+    nama_jurusan = db.Column(db.String(120), nullable=True)
+    urutan = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=now_wib)
+
+    def to_dict(self, jumlah_siswa_aktif=0, jumlah_siswa_total=0):
+        return {
+            "id": self.id,
+            "nama": self.nama,
+            "tingkat": self.tingkat,
+            "jurusan": self.jurusan,
+            "nama_jurusan": self.nama_jurusan or "",
+            "urutan": self.urutan,
+            "jumlah_siswa_aktif": int(jumlah_siswa_aktif),
+            "jumlah_siswa_total": int(jumlah_siswa_total),
+            "created_at": self.created_at.strftime("%Y-%m-%d %H:%M:%S") if self.created_at else None,
+        }
 
 

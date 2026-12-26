@@ -1,7 +1,9 @@
 from flask import Blueprint, request, jsonify
+from utils.response_utils import api_internal_error
 from datetime import datetime, time, date, timedelta
-from models import db, Siswa, AbsensiHarian, AbsensiPerpustakaan, PengajuanIzin, IzinPiket, PelanggaranSiswa, PengaturanPJJ
-from utils.helpers import validate_siswa_input, invalidate_face_cache, is_kelas_pjj, is_school_day, is_presensi_open
+from models import db, Siswa, AbsensiHarian, AbsensiPerpustakaan, PengajuanIzin, IzinPiket, PelanggaranSiswa, PengaturanPJJ, PenempatanPKL, LogbookPKL
+from utils.helpers import validate_siswa_input, invalidate_face_cache, is_kelas_pjj, is_school_day, is_presensi_open, today_wib, now_wib
+from utils.auth_middleware import invalidate_account_cache
 from utils.auth_middleware import token_required, role_required
 from utils.audit_trail import record_audit_log
 from utils.realtime_bus import notify_data_changed
@@ -16,12 +18,34 @@ siswa_bp = Blueprint('siswa', __name__)
 def get_siswa():
     status_filter = request.args.get('status')
     include_deleted = request.args.get('include_deleted', 'false').lower() == 'true'
+    search_q = (request.args.get('search') or request.args.get('q') or '').strip()
+    limit_raw = request.args.get('limit')
+
     query = Siswa.query
     if not include_deleted:
         query = query.filter((Siswa.is_deleted == False) | (Siswa.is_deleted == None))
     if status_filter and status_filter != 'ALL':
         query = query.filter(Siswa.status == status_filter)
-    siswa_list = query.order_by(Siswa.nama.asc()).all()
+    if search_q:
+        like_pat = f"%{search_q}%"
+        query = query.filter(
+            db.or_(
+                Siswa.nama.ilike(like_pat),
+                Siswa.nis.ilike(like_pat),
+                Siswa.kelas.ilike(like_pat),
+            )
+        )
+
+    query = query.order_by(Siswa.nama.asc())
+    if limit_raw:
+        try:
+            limit_val = int(limit_raw)
+            if 1 <= limit_val <= 200:
+                query = query.limit(limit_val)
+        except ValueError:
+            pass
+
+    siswa_list = query.all()
     return jsonify([s.to_dict() for s in siswa_list])
 
 
@@ -64,16 +88,19 @@ def add_siswa():
             kelas=kelas, 
             status=status_input, 
             jenis_kelamin=jenis_kelamin_input,
-            privacy_consent_at=consent_time
+            privacy_consent_at=consent_time,
+            must_change_password=True
         )
         db.session.add(baru)
+        from routes.kelas_routes import ensure_master_kelas_exists
+        ensure_master_kelas_exists(kelas)
         db.session.commit()
-        notify_data_changed("siswa")
+        notify_data_changed(["siswa", "kelas"])
         gender_label = "Siswi" if jenis_kelamin_input == "Perempuan" else "Siswa"
         return jsonify({"success": True, "message": f"{gender_label} {nama} ({kelas}) berhasil didaftarkan", "id": baru.id})
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 400
+        return api_internal_error(e, "Gagal mendaftarkan data siswa. Periksa kembali input Anda.", status_code=400)
 
 
 @siswa_bp.route('/api/siswa/batch_import', methods=['POST'])
@@ -153,7 +180,7 @@ def batch_import_siswa():
 
         db.session.commit()
         invalidate_face_cache()
-        notify_data_changed("siswa")
+        notify_data_changed(["siswa", "kelas"])
 
         current_u = getattr(request, 'current_user', {})
         record_audit_log(
@@ -184,7 +211,7 @@ def batch_import_siswa():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Terjadi kesalahan saat menyimpan data: {str(e)}"}), 500
+        return api_internal_error(e, "Terjadi kesalahan saat menyimpan data. Silakan coba lagi.")
 
 
 @siswa_bp.route('/api/siswa/<int:id>', methods=['PUT'])
@@ -213,6 +240,8 @@ def update_siswa(id):
                 return jsonify({"success": False, "message": f"NIS {nis} sudah terdaftar untuk siswa lain: {existing.nama}"}), 400
             siswa.nis = nis
         siswa.nama = nama
+        if siswa.kelas != kelas:
+            siswa.is_ketua_kelas = False
         siswa.kelas = kelas
         if nisn is not None:
             siswa.nisn = str(nisn).strip() or None
@@ -222,22 +251,26 @@ def update_siswa(id):
             siswa.status = status_input
             if status_input == "Alumni":
                 if not siswa.tanggal_lulus:
-                    siswa.tanggal_lulus = datetime.now()
+                    siswa.tanggal_lulus = now_wib()
                 # Kepatuhan UU PDP No. 27/2022: Hapus data biometrik wajah siswa yang telah lulus
                 siswa.face_encoding = None
             elif status_input in ["Aktif", "Mutasi"]:
                 siswa.tanggal_lulus = None
             if status_input == "Mutasi":
                 siswa.is_deleted = True
+                siswa.active_session_token = None
             elif status_input == "Aktif":
                 siswa.is_deleted = False
+        from routes.kelas_routes import ensure_master_kelas_exists
+        ensure_master_kelas_exists(kelas)
         db.session.commit()
+        invalidate_account_cache('siswa', siswa.id)
         invalidate_face_cache()
-        notify_data_changed("siswa")
+        notify_data_changed(["siswa", "kelas"])
         return jsonify({"success": True, "message": f"Data {siswa.nama} berhasil diperbarui", "siswa": siswa.to_dict()})
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @siswa_bp.route('/api/siswa/<int:id>/status', methods=['PATCH'])
@@ -255,12 +288,14 @@ def update_siswa_status(id):
         siswa.status = new_status
         if new_status == "Alumni":
             if not siswa.tanggal_lulus:
-                siswa.tanggal_lulus = datetime.now()
+                siswa.tanggal_lulus = now_wib()
             # Kepatuhan UU PDP No. 27/2022: Hapus data biometrik wajah siswa yang telah lulus
             siswa.face_encoding = None
+            siswa.is_ketua_kelas = False
         elif new_status == "Aktif":
             siswa.tanggal_lulus = None
         db.session.commit()
+        invalidate_account_cache('siswa', siswa.id)
         invalidate_face_cache()
         notify_data_changed("siswa")
         status_label = "Alumni / Lulus" if new_status == "Alumni" else "Aktif"
@@ -271,7 +306,7 @@ def update_siswa_status(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @siswa_bp.route('/api/siswa/bulk_status', methods=['POST'])
@@ -288,7 +323,7 @@ def bulk_update_siswa_status():
         return jsonify({"success": False, "message": "Status harus 'Aktif' atau 'Alumni'"}), 400
 
     try:
-        now = datetime.now()
+        now = now_wib()
         target_records = Siswa.query.filter(Siswa.id.in_(siswa_ids)).all()
         for s in target_records:
             s.status = new_status
@@ -296,9 +331,12 @@ def bulk_update_siswa_status():
                 if not s.tanggal_lulus:
                     s.tanggal_lulus = now
                 s.face_encoding = None
+                s.is_ketua_kelas = False
             elif new_status == "Aktif":
                 s.tanggal_lulus = None
         db.session.commit()
+        for s in target_records:
+            invalidate_account_cache('siswa', s.id)
         invalidate_face_cache()
         notify_data_changed("siswa")
         updated_count = len(target_records)
@@ -310,7 +348,7 @@ def bulk_update_siswa_status():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @siswa_bp.route('/api/siswa/luluskan_tingkat', methods=['POST'])
@@ -338,14 +376,17 @@ def luluskan_tingkat():
                 "message": f"Tidak ditemukan siswa aktif di tingkat {tingkat}."
             })
             
-        now = datetime.now()
+        now = now_wib()
         for s in target_siswa:
             s.status = "Alumni"
             if not s.tanggal_lulus:
                 s.tanggal_lulus = now
             s.face_encoding = None
+            s.is_ketua_kelas = False
             
         db.session.commit()
+        for s in target_siswa:
+            invalidate_account_cache('siswa', s.id)
         invalidate_face_cache()
         notify_data_changed("siswa")
 
@@ -367,7 +408,7 @@ def luluskan_tingkat():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @siswa_bp.route('/api/siswa/bulk_delete', methods=['POST'])
@@ -381,17 +422,37 @@ def bulk_delete_siswa():
         return jsonify({"success": False, "message": "Daftar siswa_ids wajib disertakan."}), 400
 
     try:
-        # Soft delete massal untuk audit Dapodik: tandai is_deleted = True & status = 'Mutasi'
-        # Riwayat absensi dan pelanggaran siswa tetap diarsipkan utuh
         target_records = Siswa.query.filter(Siswa.id.in_(siswa_ids)).all()
+        if not target_records:
+            return jsonify({"success": True, "count": 0, "message": "Tidak ada data siswa yang ditemukan untuk dihapus."})
+
+        valid_ids = [s.id for s in target_records]
+
+        # 1. Bersihkan seluruh riwayat foreign key secara berurutan
+        AbsensiHarian.query.filter(AbsensiHarian.siswa_id.in_(valid_ids)).delete(synchronize_session=False)
+        AbsensiPerpustakaan.query.filter(AbsensiPerpustakaan.siswa_id.in_(valid_ids)).delete(synchronize_session=False)
+        PengajuanIzin.query.filter(PengajuanIzin.siswa_id.in_(valid_ids)).delete(synchronize_session=False)
+        IzinPiket.query.filter(IzinPiket.siswa_id.in_(valid_ids)).delete(synchronize_session=False)
+        PelanggaranSiswa.query.filter(PelanggaranSiswa.siswa_id.in_(valid_ids)).delete(synchronize_session=False)
+        LogbookPKL.query.filter(LogbookPKL.siswa_id.in_(valid_ids)).delete(synchronize_session=False)
+        PenempatanPKL.query.filter(PenempatanPKL.siswa_id.in_(valid_ids)).delete(synchronize_session=False)
+
+        # 2. Hapus berkas fisik avatar dan tanda tangan siswa jika ada
+        from utils.file_storage import delete_uploaded_file
         for s in target_records:
-            s.is_deleted = True
-            s.status = 'Mutasi'
-            # Kepatuhan UU PDP No. 27/2022 Pasal 43: Hapus data biometrik wajah siswa yang dimutasi/dihapus
-            s.face_encoding = None
+            if s.foto_profil:
+                try:
+                    delete_uploaded_file(s.foto_profil)
+                except Exception:
+                    pass
+            db.session.delete(s)
+
         deleted_count = len(target_records)
         db.session.commit()
+
         invalidate_face_cache()
+        for sid in valid_ids:
+            invalidate_account_cache('siswa', sid)
         notify_data_changed("siswa")
 
         current_u = getattr(request, 'current_user', {})
@@ -399,20 +460,20 @@ def bulk_delete_siswa():
             user_id=current_u.get('user_id'),
             role=current_u.get('role', 'admin'),
             user_name=current_u.get('identifier', 'Admin'),
-            action='BULK_DELETE_SISWA',
+            action='BULK_DELETE_SISWA_PERMANENT',
             target_type='Siswa',
             target_id=f"{deleted_count} siswa",
-            keterangan=f"Mengarsipkan {deleted_count} siswa massal ke status Mutasi (data biometrik wajah dihapus sesuai UU PDP)"
+            keterangan=f"Menghapus permanen {deleted_count} data siswa beserta seluruh riwayat absensi & izin dari basis data"
         )
 
         return jsonify({
             "success": True,
             "count": deleted_count,
-            "message": f"{deleted_count} data siswa berhasil diarsipkan (Status: Mutasi / Terhapus). Data biometrik wajah telah dihapus secara aman demi kepatuhan UU PDP."
+            "message": f"{deleted_count} data siswa berhasil dihapus permanen dari basis data."
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @siswa_bp.route('/api/siswa/<int:id>', methods=['DELETE'])
@@ -425,13 +486,30 @@ def delete_siswa(id):
     try:
         nama_siswa = siswa.nama
         nis_siswa = siswa.nis
-        # Soft delete: tandai is_deleted = True dan status = 'Mutasi'
-        # Kepatuhan UU PDP No. 27/2022 Pasal 43: Hapus data biometrik wajah siswa yang dimutasi/dihapus
-        siswa.is_deleted = True
-        siswa.status = 'Mutasi'
-        siswa.face_encoding = None
+
+        # 1. Bersihkan seluruh riwayat foreign key secara berurutan
+        AbsensiHarian.query.filter_by(siswa_id=id).delete(synchronize_session=False)
+        AbsensiPerpustakaan.query.filter_by(siswa_id=id).delete(synchronize_session=False)
+        PengajuanIzin.query.filter_by(siswa_id=id).delete(synchronize_session=False)
+        IzinPiket.query.filter_by(siswa_id=id).delete(synchronize_session=False)
+        PelanggaranSiswa.query.filter_by(siswa_id=id).delete(synchronize_session=False)
+        LogbookPKL.query.filter_by(siswa_id=id).delete(synchronize_session=False)
+        PenempatanPKL.query.filter_by(siswa_id=id).delete(synchronize_session=False)
+
+        # 2. Hapus berkas fisik avatar siswa jika ada
+        if siswa.foto_profil:
+            try:
+                from utils.file_storage import delete_uploaded_file
+                delete_uploaded_file(siswa.foto_profil)
+            except Exception:
+                pass
+
+        # 3. Hapus entitas siswa secara permanen dari database
+        db.session.delete(siswa)
         db.session.commit()
+
         invalidate_face_cache()
+        invalidate_account_cache('siswa', id)
         notify_data_changed("siswa")
 
         current_u = getattr(request, 'current_user', {})
@@ -439,16 +517,19 @@ def delete_siswa(id):
             user_id=current_u.get('user_id'),
             role=current_u.get('role', 'admin'),
             user_name=current_u.get('identifier', 'Admin'),
-            action='DELETE_SISWA',
+            action='DELETE_SISWA_PERMANENT',
             target_type='Siswa',
             target_id=id,
-            keterangan=f"Mengarsipkan siswa {nama_siswa} (NIS {nis_siswa}) ke status Mutasi (data biometrik wajah dihapus sesuai UU PDP)"
+            keterangan=f"Menghapus permanen siswa {nama_siswa} (NIS {nis_siswa}) beserta seluruh riwayat terkait dari basis data"
         )
 
-        return jsonify({"success": True, "message": f"Siswa {nama_siswa} berhasil diarsipkan (Status: Mutasi / Terhapus). Data biometrik wajah telah dihapus secara aman demi kepatuhan UU PDP."})
+        return jsonify({
+            "success": True, 
+            "message": f"Data siswa {nama_siswa} ({nis_siswa}) berhasil dihapus permanen dari basis data."
+        })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @siswa_bp.route('/api/cek_siswa_nis/<nis>', methods=['GET'])
@@ -588,7 +669,7 @@ def get_siswa_notifikasi():
                 "type": "milestone",
                 "category": "danger",
                 "judul": f"Peringatan Kritis: Akumulasi {poin_bersih} Poin (SP 3 / Sidang Pleno)",
-                "pesan": f"Total akumulasi poin pelanggaran Anda telah mencapai {poin_bersih} poin. Diwajibkan segera melapor ke Guru BK, Kepala Sekolah, dan Wali Kelas untuk penanganan khusus sidang pleno.",
+                "pesan": f"Poin pelanggaran Anda mencapai {poin_bersih}. Silakan menghadap Guru BK dan Wali Kelas untuk pembinaan lanjutan.",
                 "waktu": pelanggaran_records[0].tanggal_waktu.strftime("%Y-%m-%d %H:%M:%S") if pelanggaran_records else now_dt.strftime("%Y-%m-%d %H:%M:%S"),
                 "badge": "SP 3"
             })
@@ -597,8 +678,8 @@ def get_siswa_notifikasi():
                 "id": f"milestone-sp-50-{siswa.id}",
                 "type": "milestone",
                 "category": "danger",
-                "judul": f"Peringatan: Akumulasi {poin_bersih} Poin (SP 2 / Panggilan Orang Tua)",
-                "pesan": f"Akumulasi poin kedisiplinan Anda mencapai {poin_bersih} poin. Menunggu jadwal pemanggilan orang tua dan bimbingan konseling intensif.",
+                "judul": f"Peringatan: {poin_bersih} Poin (SP 2 / Panggilan Orang Tua)",
+                "pesan": f"Poin pelanggaran Anda mencapai {poin_bersih}. Wali kelas akan menghubungi orang tua/wali untuk pembinaan.",
                 "waktu": pelanggaran_records[0].tanggal_waktu.strftime("%Y-%m-%d %H:%M:%S") if pelanggaran_records else now_dt.strftime("%Y-%m-%d %H:%M:%S"),
                 "badge": "SP 2"
             })
@@ -607,8 +688,8 @@ def get_siswa_notifikasi():
                 "id": f"milestone-sp-30-{siswa.id}",
                 "type": "milestone",
                 "category": "warning",
-                "judul": f"Perhatian: Akumulasi {poin_bersih} Poin (SP 1 / Peringatan Wali Kelas)",
-                "pesan": f"Akumulasi pelanggaran Anda telah mencapai {poin_bersih} poin. Harap lebih berhati-hati dan menjaga tata tertib sekolah.",
+                "judul": f"Perhatian: {poin_bersih} Poin (SP 1 / Peringatan Wali Kelas)",
+                "pesan": f"Poin pelanggaran Anda mencapai {poin_bersih}. Mohon perhatikan kembali tata tertib sekolah.",
                 "waktu": pelanggaran_records[0].tanggal_waktu.strftime("%Y-%m-%d %H:%M:%S") if pelanggaran_records else now_dt.strftime("%Y-%m-%d %H:%M:%S"),
                 "badge": "SP 1"
             })
@@ -621,8 +702,8 @@ def get_siswa_notifikasi():
                     "id": f"prestasi-{pel.id}",
                     "type": "prestasi",
                     "category": "success",
-                    "judul": f"Apresiasi Prestasi (+{pel.poin} Poin)",
-                    "pesan": f"{pel.jenis_pelanggaran}. Diapresiasi oleh {pel.nama_penanggung_jawab}." + (f" Catatan: \"{pel.keterangan}\"" if pel.keterangan else ""),
+                    "judul": f"Catatan Prestasi (+{pel.poin} Poin)",
+                    "pesan": f"{pel.jenis_pelanggaran} — {pel.nama_penanggung_jawab}" + (f". {pel.keterangan}" if pel.keterangan else ""),
                     "waktu": pel.tanggal_waktu.strftime("%Y-%m-%d %H:%M:%S"),
                     "badge": f"+{pel.poin} Prestasi",
                     "poin": pel.poin,
@@ -633,8 +714,8 @@ def get_siswa_notifikasi():
                     "id": f"pelanggaran-{pel.id}",
                     "type": "pelanggaran",
                     "category": "danger" if pel.poin >= 25 else "warning",
-                    "judul": f"Keterlambatan Tercatat (+{pel.poin} Poin)" if is_terlambat else f"Catatan Pelanggaran (+{pel.poin} Poin)",
-                    "pesan": f"{pel.jenis_pelanggaran}. Dicatat oleh {pel.nama_penanggung_jawab}." + (f" Catatan: \"{pel.keterangan}\"" if pel.keterangan else ""),
+                    "judul": f"Keterlambatan (+{pel.poin} Poin)" if is_terlambat else f"Catatan Pelanggaran (+{pel.poin} Poin)",
+                    "pesan": f"{pel.jenis_pelanggaran} — {pel.nama_penanggung_jawab}" + (f". {pel.keterangan}" if pel.keterangan else ""),
                     "waktu": pel.tanggal_waktu.strftime("%Y-%m-%d %H:%M:%S"),
                     "badge": f"+{pel.poin} Poin",
                     "poin": pel.poin,
@@ -656,8 +737,8 @@ def get_siswa_notifikasi():
                 "id": f"piket-{ip.id}",
                 "type": "piket",
                 "category": "info",
-                "judul": f"E-Slip {ip.tipe} Diterbitkan",
-                "pesan": f"Surat {ip.tipe} untuk jam pelajaran ke-{ip.jam_ke} (\"{ip.alasan}\") telah disahkan oleh Guru Piket ({ip.petugas_piket}).",
+                "judul": f"Surat {ip.tipe} Diterbitkan",
+                "pesan": f"Surat {ip.tipe} jam ke-{ip.jam_ke} ({ip.alasan}), disahkan {ip.petugas_piket}.",
                 "waktu": ip.created_at.strftime("%Y-%m-%d %H:%M:%S"),
                 "badge": ip.tipe,
                 "petugas": ip.petugas_piket
@@ -674,18 +755,19 @@ def get_siswa_notifikasi():
 
         for p in pengajuan_records:
             status = p.status_pengajuan
+            tgl_rentang = f"{p.tanggal_mulai.strftime('%d/%m/%Y')}–{p.tanggal_selesai.strftime('%d/%m/%Y')}"
             if status == "Disetujui":
                 cat = "success"
-                judul = f"Surat {p.jenis} DISETUJUI"
-                pesan = f"Pengajuan surat {p.jenis} periode {p.tanggal_mulai.strftime('%d/%m/%Y')} s/d {p.tanggal_selesai.strftime('%d/%m/%Y')} telah diverifikasi dan disetujui pihak sekolah."
+                judul = f"Pengajuan {p.jenis} Disetujui"
+                pesan = f"Pengajuan {p.jenis.lower()} ({tgl_rentang}) disetujui."
             elif status == "Ditolak":
                 cat = "danger"
-                judul = f"Surat {p.jenis} DITOLAK"
-                pesan = f"Pengajuan surat {p.jenis} periode {p.tanggal_mulai.strftime('%d/%m/%Y')} s/d {p.tanggal_selesai.strftime('%d/%m/%Y')} ditolak oleh pihak sekolah."
+                judul = f"Pengajuan {p.jenis} Ditolak"
+                pesan = f"Pengajuan {p.jenis.lower()} ({tgl_rentang}) ditolak."
             else:
                 cat = "warning"
-                judul = f"Surat {p.jenis} Menunggu Verifikasi"
-                pesan = f"Pengajuan surat {p.jenis} periode {p.tanggal_mulai.strftime('%d/%m/%Y')} s/d {p.tanggal_selesai.strftime('%d/%m/%Y')} sedang dalam proses verifikasi pihak sekolah."
+                judul = f"Pengajuan {p.jenis} Menunggu"
+                pesan = f"Pengajuan {p.jenis.lower()} ({tgl_rentang}) menunggu persetujuan."
 
             notifikasi.append({
                 "id": f"izin-{p.id}",
@@ -712,7 +794,7 @@ def get_siswa_notifikasi():
                 "type": "akun",
                 "category": "warning",
                 "judul": "Data Wajah Belum Terdaftar",
-                "pesan": "Wajah Anda belum terdaftar di sistem presensi. Silakan hubungi Administrator atau Tata Usaha Sekolah untuk perekaman biometrik wajah resmi.",
+                "pesan": "Data wajah belum terdaftar. Hubungi Admin atau Tata Usaha untuk pendaftaran wajah.",
                 "waktu": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
                 "badge": "Biometrik",
                 "action_url": None,
@@ -797,9 +879,10 @@ def naik_kelas_massal():
             }), 404
 
         count = len(target_students)
-        now_dt = datetime.now()
+        now_dt = now_wib()
 
         for s in target_students:
+            s.is_ketua_kelas = False
             if aksi == 'lulus' or kelas_tujuan == 'ALUMNI':
                 s.status = 'Alumni'
                 s.tanggal_lulus = now_dt
@@ -807,9 +890,14 @@ def naik_kelas_massal():
             else:
                 s.kelas = kelas_tujuan
 
+        if kelas_tujuan and kelas_tujuan != "ALUMNI":
+            from routes.kelas_routes import ensure_master_kelas_exists
+            ensure_master_kelas_exists(kelas_tujuan)
         db.session.commit()
+        for s in target_students:
+            invalidate_account_cache('siswa', s.id)
         invalidate_face_cache()
-        notify_data_changed("siswa")
+        notify_data_changed(["siswa", "kelas"])
 
         current_u = getattr(request, 'current_user', {})
         aksi_desc = f"Kelulusan ({count} siswa menjadi Alumni)" if (aksi == 'lulus' or kelas_tujuan == 'ALUMNI') else f"Kenaikan kelas dari {kelas_asal} ke {kelas_tujuan} ({count} siswa)"
@@ -830,7 +918,7 @@ def naik_kelas_massal():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @siswa_bp.route('/api/siswa/<int:id>/medical_exemption', methods=['POST'])
@@ -862,6 +950,8 @@ def set_medical_exemption(id):
             status_msg = "Dispensasi medis wajah berhasil dinonaktifkan."
 
         db.session.commit()
+        invalidate_face_cache(siswa.id)
+        invalidate_account_cache('siswa', siswa.id)
         notify_data_changed("siswa")
 
         current_u = getattr(request, 'current_user', {})
@@ -882,7 +972,7 @@ def set_medical_exemption(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @siswa_bp.route('/api/siswa/privacy_consent', methods=['POST'])
@@ -912,6 +1002,7 @@ def set_privacy_consent():
         now = now_wib()
         siswa.privacy_consent_at = now
         db.session.commit()
+        invalidate_account_cache('siswa', siswa.id)
 
         actor_name = current_u.get('identifier', 'Admin') if role != 'siswa' else siswa.nama
         record_audit_log(
@@ -934,6 +1025,188 @@ def set_privacy_consent():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal mencatat persetujuan privasi: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal mencatat persetujuan privasi. Silakan coba lagi.")
+
+
+# ================= KETUA & WAKIL/SEKRETARIS KELAS (MAKS 2 PER KELAS, READ-ONLY) =================
+
+@siswa_bp.route('/api/siswa/<int:id>/ketua_kelas', methods=['PATCH'])
+@token_required
+@role_required(['admin'])
+def set_ketua_kelas(id):
+    """
+    Menetapkan atau melepas hak akses pemantau kehadiran kelas (Ketua / Wakil / Sekretaris Kelas).
+    Batas maksimal: 2 siswa aktif per kelas.
+    """
+    siswa = Siswa.query.get(id)
+    if not siswa or getattr(siswa, 'is_deleted', False):
+        return jsonify({"success": False, "message": "Data siswa tidak ditemukan."}), 404
+
+    if getattr(siswa, 'status', 'Aktif') != 'Aktif':
+        return jsonify({"success": False, "message": "Hanya siswa berstatus Aktif yang dapat ditetapkan sebagai Ketua / Wakil Kelas."}), 400
+
+    data = request.json or {}
+    next_val = bool(data.get('is_ketua_kelas', False))
+
+    try:
+        if next_val:
+            # Cegah race condition TOCTOU batas maks 2 pengurus per kelas di bawah 16 threads Waitress (AUD-10)
+            if db.engine.dialect.name == 'postgresql':
+                db.session.execute(
+                    db.text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                    {"lock_key": f"ketua_kelas:{siswa.kelas}"}
+                )
+            existing_count = Siswa.query.filter(
+                Siswa.kelas == siswa.kelas,
+                Siswa.is_ketua_kelas == True,
+                Siswa.id != siswa.id,
+                (Siswa.status == 'Aktif') | (Siswa.status == None),
+                (Siswa.is_deleted == False) | (Siswa.is_deleted == None),
+            ).count()
+            if existing_count >= 2:
+                return jsonify({
+                    "success": False,
+                    "message": f"Kelas {siswa.kelas} sudah memiliki 2 pengurus (Ketua & Wakil/Sekretaris). Lepas salah satu terlebih dahulu."
+                }), 400
+
+        siswa.is_ketua_kelas = next_val
+        db.session.commit()
+        invalidate_account_cache('siswa', siswa.id)
+        notify_data_changed("siswa")
+
+        current_u = getattr(request, 'current_user', {}) or {}
+        record_audit_log(
+            user_id=current_u.get('user_id'),
+            role=current_u.get('role', 'admin'),
+            user_name=current_u.get('identifier', 'Admin'),
+            action='SET_KETUA_KELAS' if next_val else 'UNSET_KETUA_KELAS',
+            target_type='Siswa',
+            target_id=str(siswa.id),
+            keterangan=f"{'Menetapkan' if next_val else 'Melepas'} {siswa.nama} ({siswa.kelas}) sebagai pengurus pemantau kehadiran kelas"
+        )
+
+        msg = (
+            f"{siswa.nama} berhasil ditetapkan sebagai Ketua / Wakil Kelas {siswa.kelas}."
+            if next_val
+            else f"Status Ketua / Wakil Kelas pada {siswa.nama} ({siswa.kelas}) berhasil dilepas."
+        )
+        return jsonify({
+            "success": True,
+            "message": msg,
+            "siswa": siswa.to_dict()
+        })
+    except Exception as e:
+        db.session.rollback()
+        return api_internal_error(e)
+
+
+@siswa_bp.route('/api/siswa/kelas/kehadiran_hari_ini', methods=['GET'])
+@token_required
+@role_required(['siswa'])
+def get_kelas_kehadiran_hari_ini():
+    """
+    Endpoint khusus Ketua / Wakil Ketua Kelas (Read-Only & Anti-IDOR):
+    Hanya menampilkan status kehadiran hari ini untuk teman satu kelasnya sendiri,
+    tanpa membocorkan alasan izin medis, koordinat GPS, atau poin pelanggaran.
+    """
+    current_u = getattr(request, 'current_user', {}) or {}
+    user_id = current_u.get('user_id')
+
+    siswa = Siswa.query.get(user_id)
+    if not siswa or getattr(siswa, 'is_deleted', False) or getattr(siswa, 'status', 'Aktif') != 'Aktif':
+        return jsonify({"success": False, "message": "Akun siswa tidak aktif."}), 403
+
+    if not getattr(siswa, 'is_ketua_kelas', False):
+        return jsonify({
+            "success": False,
+            "message": "Akses ditolak: fitur ini khusus untuk Ketua atau Wakil/Sekretaris Kelas."
+        }), 403
+
+    today = today_wib()
+    start_today = datetime.combine(today, time.min)
+    end_today = datetime.combine(today, time.max)
+
+    classmates = Siswa.query.filter(
+        Siswa.kelas == siswa.kelas,
+        (Siswa.status == 'Aktif') | (Siswa.status == None),
+        (Siswa.is_deleted == False) | (Siswa.is_deleted == None),
+    ).order_by(Siswa.nama.asc()).all()
+
+    classmate_ids = [s.id for s in classmates]
+    absensi_rows = []
+    if classmate_ids:
+        absensi_rows = AbsensiHarian.query.filter(
+            AbsensiHarian.siswa_id.in_(classmate_ids),
+            AbsensiHarian.waktu >= start_today,
+            AbsensiHarian.waktu <= end_today
+        ).order_by(AbsensiHarian.waktu.asc()).all()
+
+    absen_map = {}
+    for ab in absensi_rows:
+        if ab.siswa_id not in absen_map:
+            absen_map[ab.siswa_id] = ab
+
+    daftar = []
+    tepat_count = 0
+    telat_count = 0
+    izin_sakit_count = 0
+    alpa_count = 0
+    belum_count = 0
+
+    for m in classmates:
+        ab = absen_map.get(m.id)
+        if not ab:
+            status_label = "Belum Presensi"
+            kategori = "belum"
+            jam_masuk = None
+            belum_count += 1
+        else:
+            st = ab.status or ""
+            status_label = st
+            jam_masuk = ab.waktu.strftime("%H:%M") if ab.waktu else None
+            if 'Tepat Waktu' in st or 'Dispensasi' in st:
+                kategori = "hadir"
+                tepat_count += 1
+            elif 'Terlambat' in st:
+                kategori = "hadir"
+                telat_count += 1
+            elif st in ('Sakit', 'Izin'):
+                kategori = "izin"
+                izin_sakit_count += 1
+                jam_masuk = None
+            elif st == 'Alpa':
+                kategori = "alpa"
+                alpa_count += 1
+                jam_masuk = None
+            else:
+                kategori = "hadir"
+                tepat_count += 1
+
+        daftar.append({
+            "id": m.id,
+            "nis": m.nis,
+            "nama": m.nama,
+            "is_ketua_kelas": bool(getattr(m, 'is_ketua_kelas', False)),
+            "status": status_label,
+            "kategori": kategori,
+            "jam_masuk": jam_masuk,
+        })
+
+    return jsonify({
+        "success": True,
+        "kelas": siswa.kelas,
+        "tanggal": today.strftime("%Y-%m-%d"),
+        "ringkasan": {
+            "total": len(classmates),
+            "hadir": tepat_count + telat_count,
+            "tepat_waktu": tepat_count,
+            "terlambat": telat_count,
+            "izin_sakit": izin_sakit_count,
+            "alpa": alpa_count,
+            "belum": belum_count,
+        },
+        "daftar": daftar,
+    })
+
 
 

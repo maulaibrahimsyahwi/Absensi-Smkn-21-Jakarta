@@ -11,6 +11,7 @@ from config import (
     SQLALCHEMY_ENGINE_OPTIONS,
     CORS_ORIGINS,
     JWT_SECRET_KEY,
+    BEHIND_PROXY,
 )
 from models import db, User
 
@@ -28,14 +29,20 @@ from routes.pelanggaran_routes import pelanggaran_bp
 from routes.pjj_routes import pjj_bp
 from routes.libur_routes import libur_bp
 from routes.realtime_routes import realtime_bp
+from routes.push_routes import push_bp
+from routes.pkl_routes import pkl_bp
+from routes.kelas_routes import kelas_bp
 from utils.db_migrations import run_db_migrations
 
 # Inisialisasi Aplikasi Flask
 app = Flask(__name__)
 
-# Konfigurasi Reverse Proxy (Nginx) agar Flask membaca IP & Protokol HTTPS Asli
-from werkzeug.middleware.proxy_fix import ProxyFix
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+# Konfigurasi Reverse Proxy (Nginx) hanya jika diaktifkan secara eksplisit via environment variable BEHIND_PROXY
+# Jika backend diakses langsung (standalone / port 5000), ProxyFix dinonaktifkan agar header X-Forwarded-For palsu
+# tidak dapat dispoof oleh klien untuk mem-bypass rate limiter atau lockout proteksi.
+if BEHIND_PROXY:
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 # Konfigurasi Database & Batas Muatan Berkas (12MB)
 app.config['MAX_CONTENT_LENGTH'] = 12 * 1024 * 1024
@@ -72,7 +79,13 @@ def get_smart_limiter_key():
     if auth and auth.strip().startswith("Bearer "):
         token = auth.strip().split(" ")[1]
         try:
-            payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=["HS256"])
+            payload = jwt.decode(
+                token,
+                JWT_SECRET_KEY,
+                algorithms=["HS256"],
+                issuer="smkn21-absensi",
+                options={"require": ["exp", "iat", "sub", "jti", "session_token"]},
+            )
             uid = payload.get("user_id")
             role = payload.get("role", "user")
             if uid:
@@ -104,6 +117,9 @@ app.register_blueprint(pelanggaran_bp)
 app.register_blueprint(pjj_bp)
 app.register_blueprint(libur_bp)
 app.register_blueprint(realtime_bp)
+app.register_blueprint(push_bp)
+app.register_blueprint(pkl_bp)
+app.register_blueprint(kelas_bp)
 
 # Batasi percobaan login maksimal 10 per menit untuk mencegah brute-force kata sandi
 if 'auth.login' in app.view_functions:
@@ -120,12 +136,28 @@ if 'presensi.sync_offline' in app.view_functions:
     limiter.limit("15 per minute")(app.view_functions['presensi.sync_offline'])
 if 'presensi.verify_presensi_perpus' in app.view_functions:
     limiter.limit("30 per minute")(app.view_functions['presensi.verify_presensi_perpus'])
+if 'presensi.verify_perpus' in app.view_functions:
+    limiter.limit("30 per minute")(app.view_functions['presensi.verify_perpus'])
+if 'presensi.submit_perpus_tamu' in app.view_functions:
+    limiter.limit("30 per minute")(app.view_functions['presensi.submit_perpus_tamu'])
+if 'pkl.verify_face_pkl' in app.view_functions:
+    limiter.limit("60 per minute")(app.view_functions['pkl.verify_face_pkl'])
 
-# Terapkan kuota rate limit terukur pada endpoint biometrik untuk mencegah DoS inferensi AI (BIO-03)
+# Terapkan kuota rate limit terukur pada endpoint biometrik & sensitif lainnya
 if 'biometrik.detect_liveness' in app.view_functions:
     limiter.limit("120 per minute")(app.view_functions['biometrik.detect_liveness'])
+if 'biometrik.detect_face' in app.view_functions:
+    limiter.limit("120 per minute")(app.view_functions['biometrik.detect_face'])
 if 'biometrik.register_face' in app.view_functions:
     limiter.limit("20 per minute")(app.view_functions['biometrik.register_face'])
+if 'auth.change_password' in app.view_functions:
+    limiter.limit("5 per minute")(app.view_functions['auth.change_password'])
+if 'auth.update_login_location' in app.view_functions:
+    limiter.limit("5 per minute")(app.view_functions['auth.update_login_location'])
+if 'push.test_push' in app.view_functions:
+    limiter.limit("5 per minute")(app.view_functions['push.test_push'])
+if 'push.subscribe' in app.view_functions:
+    limiter.limit("15 per minute")(app.view_functions['push.subscribe'])
 
 # CLI Command untuk inisialisasi basis data secara eksplisit
 @app.cli.command("init-db")
@@ -135,30 +167,55 @@ def init_db_command():
     print("Inisialisasi basis data PostgreSQL dan migrasi selesai.")
 
 # Inisialisasi basis data PostgreSQL & pastikan seluruh skema dan relasi siap
-run_db_migrations(app)
+# Lewati pada proses parent Werkzeug reloader (FLASK_DEBUG=1) agar migrasi tidak berjalan 2x
+_is_reloader_parent = (
+    os.environ.get('FLASK_DEBUG') == '1'
+    and os.environ.get('WERKZEUG_RUN_MAIN') != 'true'
+)
+if not _is_reloader_parent:
+    run_db_migrations(app)
 
 
-# Middleware: Proteksi Dokumen Medis Sensitif & Tanda Tangan Digital (UU PDP No. 27/2022 & IDOR-02/03)
+# Middleware: Proteksi Dokumen Medis Sensitif, Tanda Tangan & Foto Profil Avatar (UU PDP No. 27/2022 & OWASP File Protection)
 @app.before_request
 def protect_sensitive_static_files():
     """
-    Melindungi berkas surat izin dokter (/static/uploads/surat/) dan tanda tangan digital
-    (/static/uploads/signatures/) dari akses langsung tanpa otorisasi sah dan verifikasi kepemilikan.
-    Menolak token via query string '?token=' untuk mencegah kebocoran kredensial ke server log (AUTH-03).
+    Melindungi berkas surat izin dokter (/static/uploads/surat/), tanda tangan digital
+    (/static/uploads/signatures/), dan foto profil avatar (/static/uploads/avatars/)
+    dari akses langsung tanpa otorisasi sah atau signature URL yang valid (?sig=).
+    Menolak token JWT via query string '?token=' untuk mencegah kebocoran kredensial ke server log (AUTH-03).
+    Menggunakan normalisasi huruf kecil (.lower()) agar kebal terhadap trik manipulasi case-sensitivity
+    pada sistem operasi case-insensitive seperti Windows (NTFS).
     """
     norm_path = os.path.normpath(request.path).replace('\\', '/')
-    if norm_path.startswith('/static/uploads/surat/') or norm_path.startswith('/static/uploads/signatures/'):
+    norm_path_lower = norm_path.lower()
+    is_surat = norm_path_lower.startswith('/static/uploads/surat/')
+    is_signatures = norm_path_lower.startswith('/static/uploads/signatures/')
+    is_avatars = norm_path_lower.startswith('/static/uploads/avatars/')
+    is_pkl_logbook = norm_path_lower.startswith('/static/uploads/pkl_logbook/')
+
+    if is_surat or is_signatures or is_avatars or is_pkl_logbook:
+        # 1. Periksa Signature URL Kriptografis Berumur Terbatas (?sig=...)
+        sig = request.args.get("sig")
+        if sig:
+            from utils.file_storage import verify_signed_file_url
+            if verify_signed_file_url(norm_path_lower, sig):
+                return None
+            return jsonify({
+                "success": False,
+                "message": "Signature tautan berkas tidak valid atau telah kedaluwarsa."
+            }), 401
+
+        # 2. Periksa Otorisasi Bearer Token (Header HTTP)
         auth = request.headers.get("Authorization")
         token = None
         if auth and auth.strip().startswith("Bearer "):
             token = auth.strip().split(" ")[1]
-        elif request.args.get("token"):
-            token = request.args.get("token").strip()
 
         if not token:
             return jsonify({
                 "success": False,
-                "message": "Akses langsung ke berkas sensitif memerlukan header Authorization Bearer yang sah atau parameter token."
+                "message": "Akses langsung ke berkas sensitif memerlukan header Authorization Bearer yang sah atau parameter signature (?sig=)."
             }), 401
 
         token = token.strip()
@@ -172,40 +229,88 @@ def protect_sensitive_static_files():
             user_id = payload.get("user_id")
             session_token = payload.get("session_token")
             fname = os.path.basename(norm_path)
+            fname_lower = fname.lower()
 
-            if role in ["admin", "piket", "staf", "perpus"]:
+            if role in ["admin", "piket", "staf"]:
                 user_obj = User.query.get(user_id)
-                if not user_obj or not user_obj.active_session_token or not session_token or not secrets.compare_digest(str(session_token), str(user_obj.active_session_token)):
+                if (
+                    not user_obj
+                    or str(user_obj.role or "").strip().lower() != role
+                    or not user_obj.active_session_token
+                    or not session_token
+                    or not secrets.compare_digest(str(session_token), str(user_obj.active_session_token))
+                ):
                     return jsonify({"success": False, "message": "Sesi tidak lagi aktif."}), 401
                 return None
+
+            if role == "perpus":
+                # Least-privilege UU PDP (AUD-04): akun kiosk perpus hanya boleh mengakses avatar/TTD miliknya sendiri via Bearer;
+                # akses dokumen medis (/surat/) dan logbook PKL (/pkl_logbook/) ditolak.
+                user_obj = User.query.get(user_id)
+                if (
+                    not user_obj
+                    or str(user_obj.role or "").strip().lower() != "perpus"
+                    or not user_obj.active_session_token
+                    or not session_token
+                    or not secrets.compare_digest(str(session_token), str(user_obj.active_session_token))
+                ):
+                    return jsonify({"success": False, "message": "Sesi tidak lagi aktif."}), 401
+                if is_avatars and fname_lower == os.path.basename(user_obj.foto_profil or "").lower():
+                    return None
+                if is_signatures:
+                    own_sig = (decrypt_field(user_obj.tanda_tangan) or "").lower()
+                    if os.path.basename(own_sig) == fname_lower:
+                        return None
+                return jsonify({
+                    "success": False,
+                    "message": "Akses ditolak: Akun Perpustakaan tidak berwenang mengakses dokumen privat siswa."
+                }), 403
 
             if role == "siswa":
                 siswa = Siswa.query.get(user_id)
                 if not siswa or not siswa.active_session_token or not session_token or not secrets.compare_digest(str(session_token), str(siswa.active_session_token)):
                     return jsonify({"success": False, "message": "Sesi siswa tidak lagi aktif."}), 401
 
-                if norm_path.startswith('/static/uploads/surat/'):
-                    owned = PengajuanIzin.query.filter_by(
-                        siswa_id=siswa.id,
-                        surat_bukti=f"/static/uploads/surat/{fname}"
-                    ).first()
+                if is_surat:
+                    pengajuan_list = PengajuanIzin.query.filter_by(siswa_id=siswa.id).all()
+                    owned = any(
+                        os.path.basename(p.surat_bukti or "").lower() == fname_lower
+                        for p in pengajuan_list
+                    )
                     if not owned:
                         return jsonify({"success": False, "message": "Akses ditolak: Anda bukan pemilik dokumen medis ini."}), 403
-                elif norm_path.startswith('/static/uploads/signatures/'):
-                    expected_sig_url = f"/static/uploads/signatures/{fname}"
-                    owns_profile_sig = (decrypt_field(siswa.tanda_tangan) == expected_sig_url)
+                elif is_signatures:
+                    profile_sig = (decrypt_field(siswa.tanda_tangan) or "").lower()
+                    owns_profile_sig = (os.path.basename(profile_sig) == fname_lower)
                     owns_other_sig = False
                     for pi in PengajuanIzin.query.filter_by(siswa_id=siswa.id).all():
-                        if decrypt_field(pi.tanda_tangan_siswa) == expected_sig_url:
+                        sig_val = (decrypt_field(pi.tanda_tangan_siswa) or "").lower()
+                        if os.path.basename(sig_val) == fname_lower:
                             owns_other_sig = True
                             break
                     if not owns_other_sig:
                         for ps in PelanggaranSiswa.query.filter_by(siswa_id=siswa.id).all():
-                            if decrypt_field(ps.tanda_tangan_siswa) == expected_sig_url:
+                            sig_val = (decrypt_field(ps.tanda_tangan_siswa) or "").lower()
+                            if os.path.basename(sig_val) == fname_lower:
                                 owns_other_sig = True
                                 break
                     if not (owns_profile_sig or owns_other_sig):
                         return jsonify({"success": False, "message": "Akses ditolak: Anda bukan pemilik tanda tangan digital ini."}), 403
+                elif is_avatars:
+                    owns_avatar = (
+                        fname_lower == os.path.basename(siswa.foto_profil or "").lower() or
+                        fname_lower.startswith(f"avatar_siswa_{siswa.id}_")
+                    )
+                    if not owns_avatar:
+                        return jsonify({"success": False, "message": "Akses ditolak: Anda bukan pemilik foto profil ini."}), 403
+                elif is_pkl_logbook:
+                    from models import LogbookPKL
+                    owned_pkl = any(
+                        os.path.basename(lb.foto_kegiatan or "").lower() == fname_lower
+                        for lb in LogbookPKL.query.filter_by(siswa_id=siswa.id).all()
+                    )
+                    if not owned_pkl:
+                        return jsonify({"success": False, "message": "Akses ditolak: Anda bukan pemilik foto logbook PKL ini."}), 403
                 return None
 
             return jsonify({"success": False, "message": "Peran tidak memiliki otorisasi."}), 403
@@ -246,11 +351,23 @@ def enforce_role_perpus_boundaries():
                 '/api/auth/logout',
                 '/api/auth/change_password',
                 '/api/auth/profile',
+                '/api/auth/signature',
+                '/api/auth/foto_profil',
+                '/api/auth/2fa',
+                '/api/auth/login_history',
+                '/api/auth/login_location',
                 '/api/realtime/pulse',
+                '/api/kelas',
                 '/api/health',
                 '/static/'
             )
             is_allowed = any(req_path.startswith(prefix) for prefix in allowed_prefixes)
+            norm_req_lower = os.path.normpath(req_path).replace('\\', '/').lower()
+            if (
+                norm_req_lower.startswith('/static/uploads/surat/')
+                or norm_req_lower.startswith('/static/uploads/pkl_logbook/')
+            ):
+                is_allowed = False
             if not is_allowed:
                 return jsonify({
                     "success": False,
@@ -287,7 +404,8 @@ def health_check():
         db_latency_ms = round((time_module.time() - t0) * 1000, 2)
         db_ok = True
     except Exception as e:
-        db_error = str(e)
+        app.logger.error(f"Healthcheck database failure: {e}", exc_info=True)
+        db_error = "unavailable"
 
     ai_ok = False
     try:
@@ -307,8 +425,7 @@ def health_check():
         "checks": {
             "database": {
                 "status": "connected" if db_ok else "error",
-                "latency_ms": db_latency_ms,
-                "error": db_error
+                "latency_ms": db_latency_ms
             },
             "biometric_ai": {
                 "status": "ready" if ai_ok else "unavailable",
@@ -345,9 +462,15 @@ def set_security_headers(response):
         "magnetometer=()"
     )
 
-    # 3. Aktifkan HSTS jika koneksi berjalan di atas HTTPS (Reverse Proxy Nginx / Production)
-    if request.is_secure or request.headers.get('X-Forwarded-Proto', '').lower() == 'https':
+    # 3. Aktifkan HSTS hanya jika koneksi benar-benar HTTPS (atau X-Forwarded-Proto dari proxy terpercaya)
+    if request.is_secure or (BEHIND_PROXY and request.headers.get('X-Forwarded-Proto', '').lower() == 'https'):
         response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
+
+    # 3b. Cegah caching browser/Service Worker pada berkas privat unggahan (UU PDP / AUD-06)
+    norm_req_path = os.path.normpath(request.path).replace('\\', '/').lower()
+    if norm_req_path.startswith('/static/uploads/'):
+        response.headers['Cache-Control'] = 'private, no-store, no-cache, must-revalidate, max-age=0'
+        response.headers['Pragma'] = 'no-cache'
 
     # 4. Content-Security-Policy (CSP):
     # Jangan timpa jika endpoint dokumen/lampiran sudah menyetel CSP ketat (misal "default-src 'none'")
@@ -432,9 +555,6 @@ def teardown_db_session(exception=None):
 
 
 if __name__ == '__main__':
-    with app.app_context():
-        db.create_all()
-    run_db_migrations(app)
     try:
         from utils.backup_utils import start_auto_backup_scheduler
         start_auto_backup_scheduler()

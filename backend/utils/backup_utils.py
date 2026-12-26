@@ -3,8 +3,8 @@ import json
 import glob
 import zipfile
 import shutil
-from datetime import datetime, date
-from config import BASE_DIR
+from datetime import datetime, date, timedelta
+from config import BASE_DIR, now_wib
 
 BACKUP_DIR = os.path.join(BASE_DIR, 'backups')
 os.makedirs(BACKUP_DIR, exist_ok=True)
@@ -75,21 +75,27 @@ def _get_ordered_models():
     Tabel induk diurutkan pertama, tabel anak/transaksi berikutnya.
     """
     from models import (
-        User, Siswa, HariLibur, PengaturanJadwal, PengaturanPJJ,
+        User, Siswa, MasterKelas, HariLibur, PengaturanJadwal, PengaturanPJJ,
+        TempatPKL, PenempatanPKL, LogbookPKL,
         AbsensiHarian, AbsensiPerpustakaan, PengajuanIzin, IzinPiket,
-        PelanggaranSiswa, AuditLog
+        PelanggaranSiswa, PushSubscription, AuditLog
     )
     return [
         ('users', User),
+        ('master_kelas', MasterKelas),
         ('siswa', Siswa),
         ('hari_libur', HariLibur),
         ('pengaturan_jadwal', PengaturanJadwal),
         ('pengaturan_pjj', PengaturanPJJ),
+        ('tempat_pkl', TempatPKL),
+        ('penempatan_pkl', PenempatanPKL),
+        ('logbook_pkl', LogbookPKL),
         ('absensi_harian', AbsensiHarian),
         ('absensi_perpustakaan', AbsensiPerpustakaan),
         ('pengajuan_izin', PengajuanIzin),
         ('izin_piket', IzinPiket),
         ('pelanggaran_siswa', PelanggaranSiswa),
+        ('push_subscriptions', PushSubscription),
         ('audit_logs', AuditLog)
     ]
 
@@ -243,34 +249,84 @@ def restore_db_from_backup(backup_target, mode='replace'):
         snapshot_json_data = None
 
         # 1. Evaluasi apakah berkas berbentuk ZIP atau JSON murni
+        MAX_ZIP_ENTRIES = 5000
+        MAX_ZIP_ENTRY_BYTES = 15 * 1024 * 1024     # 15 MB per file
+        MAX_ZIP_TOTAL_BYTES = 100 * 1024 * 1024    # 100 MB total dekompresi (anti Zip Bomb / AUD-09)
+        ALLOWED_RESTORE_SUBFOLDERS = {'surat', 'surat_edaran', 'signatures', 'avatars', 'pkl_logbook'}
+        ALLOWED_RESTORE_EXTS = {'.jpg', '.jpeg', '.png', '.webp', '.pdf'}
+
         if zipfile.is_zipfile(filepath):
             with zipfile.ZipFile(filepath, 'r') as zipf:
+                infos = zipf.infolist()
+                if len(infos) > MAX_ZIP_ENTRIES:
+                    return {
+                        "success": False,
+                        "message": f"Arsip ZIP ditolak: jumlah berkas melebihi batas aman ({MAX_ZIP_ENTRIES})."
+                    }
+                total_uncompressed = 0
+                for zinfo in infos:
+                    if zinfo.file_size > MAX_ZIP_ENTRY_BYTES:
+                        return {
+                            "success": False,
+                            "message": f"Arsip ZIP ditolak: berkas '{os.path.basename(zinfo.filename)}' melebihi batas ukuran 15 MB."
+                        }
+                    total_uncompressed += zinfo.file_size
+                if total_uncompressed > MAX_ZIP_TOTAL_BYTES:
+                    return {
+                        "success": False,
+                        "message": "Arsip ZIP ditolak: total ukuran dekompresi melebihi batas aman (100 MB)."
+                    }
+
                 # Cari berkas snapshot json di dalam zip
-                json_candidates = [n for n in zipf.namelist() if n.endswith('.json')]
+                json_candidates = [n for n in zipf.namelist() if n.endswith('.json') and '/' not in n.replace('\\', '/')]
+                if not json_candidates:
+                    json_candidates = [n for n in zipf.namelist() if n.endswith('.json')]
                 if not json_candidates:
                     return {
                         "success": False,
                         "message": "Arsip ZIP tidak memuat berkas snapshot database (.json)."
                     }
                 from utils.crypto_utils import decrypt_json_payload
+                from utils.file_storage import is_safe_pdf_bytes
                 target_json_name = "database_snapshot.json" if "database_snapshot.json" in json_candidates else json_candidates[0]
                 with zipf.open(target_json_name) as jf:
-                    raw_text = jf.read().decode('utf-8')
-                    snapshot_json_data = decrypt_json_payload(raw_text)
+                    raw_text = jf.read(MAX_ZIP_ENTRY_BYTES + 1)
+                    if len(raw_text) > MAX_ZIP_ENTRY_BYTES:
+                        return {"success": False, "message": "Snapshot JSON melebihi batas ukuran maksimum."}
+                    snapshot_json_data = decrypt_json_payload(raw_text.decode('utf-8'))
 
-                # Ekstrak berkas uploads jika ada dengan mitigasi Zip Slip
+                # Ekstrak berkas uploads jika ada dengan mitigasi Zip Slip, Zip Bomb, & allowlist ekstensi/magic-bytes
                 allowed_uploads_dir = os.path.realpath(os.path.join(BASE_DIR, 'static', 'uploads'))
-                for item in zipf.namelist():
-                    if item.startswith('static/uploads/') and not item.endswith('/'):
-                        dest_path = os.path.join(BASE_DIR, item)
-                        real_dest = os.path.realpath(dest_path)
-                        # Validasi bahwa path absolut tujuan berada di dalam folder static/uploads
-                        if not real_dest.startswith(allowed_uploads_dir + os.sep) and real_dest != allowed_uploads_dir:
-                            continue
-                        os.makedirs(os.path.dirname(real_dest), exist_ok=True)
-                        with zipf.open(item) as sf, open(real_dest, 'wb') as df:
-                            shutil.copyfileobj(sf, df)
-                        extracted_uploads += 1
+                for zinfo in infos:
+                    item_norm = zinfo.filename.replace('\\', '/')
+                    if not item_norm.startswith('static/uploads/') or item_norm.endswith('/'):
+                        continue
+                    rel_parts = item_norm[len('static/uploads/'):].split('/')
+                    if len(rel_parts) != 2 or rel_parts[0] not in ALLOWED_RESTORE_SUBFOLDERS:
+                        continue
+                    ext = os.path.splitext(rel_parts[1])[1].lower()
+                    if ext not in ALLOWED_RESTORE_EXTS:
+                        continue
+                    dest_path = os.path.join(allowed_uploads_dir, rel_parts[0], os.path.basename(rel_parts[1]))
+                    real_dest = os.path.realpath(dest_path)
+                    if not real_dest.startswith(allowed_uploads_dir + os.sep):
+                        continue
+                    with zipf.open(zinfo) as sf:
+                        blob = sf.read(MAX_ZIP_ENTRY_BYTES + 1)
+                    if not blob or len(blob) > MAX_ZIP_ENTRY_BYTES:
+                        continue
+                    is_valid_blob = (
+                        (ext == '.pdf' and is_safe_pdf_bytes(blob))
+                        or (ext == '.png' and blob.startswith(b'\x89PNG\r\n\x1a\n'))
+                        or (ext in ('.jpg', '.jpeg') and blob.startswith(b'\xff\xd8\xff'))
+                        or (ext == '.webp' and blob.startswith(b'RIFF') and len(blob) >= 12 and blob[8:12] == b'WEBP')
+                    )
+                    if not is_valid_blob:
+                        continue
+                    os.makedirs(os.path.dirname(real_dest), exist_ok=True)
+                    with open(real_dest, 'wb') as df:
+                        df.write(blob)
+                    extracted_uploads += 1
         else:
             from utils.crypto_utils import decrypt_json_payload
             with open(filepath, 'r', encoding='utf-8') as f:
@@ -347,9 +403,14 @@ def restore_db_from_backup(backup_target, mode='replace'):
                         pass
             db.session.commit()
 
-        # 5. Invalidate face recognition cache in memory
+        # 5. Invalidate face recognition & account session caches in memory (AUD-05)
         try:
             invalidate_face_cache()
+        except Exception:
+            pass
+        try:
+            from utils.auth_middleware import invalidate_account_cache
+            invalidate_account_cache()
         except Exception:
             pass
 
@@ -404,12 +465,93 @@ def list_db_backups():
         }
 
 
+def purge_expired_alumni_accounts():
+    """
+    Menghapus akses akun alumni yang telah melampaui masa tenggang 3 bulan (90 hari)
+    sejak tanggal kelulusan. Seluruh kredensial login, sesi aktif, 2FA, vektor biometrik,
+    foto profil, tanda tangan digital, dan langganan push dihapus, sementara rekap arsip
+    sekolah & referensi tempat PKL tetap utuh demi integritas arsip pendidikan.
+    """
+    from models import db, Siswa, PushSubscription, ALUMNI_RETENTION_DAYS
+    from utils.crypto_utils import decrypt_field
+    from utils.file_storage import delete_uploaded_file
+    from utils.helpers import invalidate_face_cache
+    from utils.auth_middleware import invalidate_account_cache
+    from utils.realtime_bus import notify_data_changed
+    from utils.audit_trail import record_audit_log
+
+    cutoff = now_wib() - timedelta(days=ALUMNI_RETENTION_DAYS)
+    expired_list = Siswa.query.filter(
+        Siswa.status == 'Alumni',
+        ((Siswa.is_deleted == False) | (Siswa.is_deleted == None)),
+        Siswa.tanggal_lulus.isnot(None),
+        Siswa.tanggal_lulus <= cutoff
+    ).all()
+
+    if not expired_list:
+        return 0
+
+    purged_ids = []
+    for s in expired_list:
+        if s.foto_profil:
+            try:
+                delete_uploaded_file(s.foto_profil)
+            except Exception:
+                pass
+        if s.tanda_tangan:
+            try:
+                plain_sig = decrypt_field(s.tanda_tangan)
+                if plain_sig and str(plain_sig).startswith('/static/uploads/'):
+                    delete_uploaded_file(plain_sig)
+            except Exception:
+                pass
+
+        s.face_encoding = None
+        s.tanda_tangan = None
+        s.foto_profil = None
+        s.password = None
+        s.two_factor_secret = None
+        s.two_factor_enabled = False
+        s.last_totp_step = None
+        s.active_session_token = None
+        s.is_ketua_kelas = False
+        s.is_deleted = True
+        purged_ids.append(s.id)
+
+    PushSubscription.query.filter(
+        PushSubscription.role == 'siswa',
+        PushSubscription.user_id.in_(purged_ids)
+    ).delete(synchronize_session=False)
+
+    db.session.commit()
+
+    invalidate_face_cache()
+    for sid in purged_ids:
+        invalidate_account_cache('siswa', sid)
+    notify_data_changed("siswa")
+
+    record_audit_log(
+        user_id=None,
+        role='system',
+        user_name='System Auto-Retention',
+        action='AUTO_PURGE_ALUMNI_EXPIRED',
+        target_type='Siswa',
+        target_id=f"{len(purged_ids)} alumni",
+        keterangan=(
+            f"Menghapus otomatis {len(purged_ids)} akun alumni yang telah melewati "
+            f"masa retensi 3 bulan ({ALUMNI_RETENTION_DAYS} hari) sejak kelulusan"
+        )
+    )
+    return len(purged_ids)
+
+
 _scheduler_started = False
 
 def start_auto_backup_scheduler():
     """
     Menjalankan scheduler cadangan otomatis (Disaster Recovery) di background thread.
-    Secara berkala memicu cadangan database otomatis jika belum dibuat dalam 20 jam terakhir (retensi 30 hari).
+    Secara berkala memicu cadangan database otomatis jika belum dibuat dalam 20 jam terakhir (retensi 30 hari),
+    pencatatan alpa harian, serta penghapusan otomatis akun alumni > 3 bulan (90 hari).
     """
     import threading
     import time
@@ -424,10 +566,23 @@ def start_auto_backup_scheduler():
         time.sleep(15)
         last_backup_check = 0
         last_alpa_date = None
+        last_alumni_purge_date = None
 
         while True:
-            now_dt = datetime.now()
+            now_dt = now_wib()
             today_date = now_dt.date()
+
+            # 0. Otomasi Penghapusan Akun Alumni Kedaluwarsa (> 3 bulan / 90 hari sejak lulus)
+            if last_alumni_purge_date != today_date:
+                try:
+                    from app import app
+                    with app.app_context():
+                        purged_count = purge_expired_alumni_accounts()
+                        last_alumni_purge_date = today_date
+                        if purged_count > 0:
+                            print(f"[AUTO ALUMNI RETENTION] Menghapus otomatis {purged_count} akun alumni (> 3 bulan).")
+                except Exception as e_alu:
+                    print(f"[AUTO ALUMNI RETENTION ERROR] Kendala pembersihan akun alumni: {e_alu}")
 
             # 1. Otomasi Pencatatan Alpa Harian Siswa (Setiap Hari Sekolah pukul >= 15:30 WIB)
             if last_alpa_date != today_date and now_dt.time() >= dt_time(15, 30):

@@ -48,6 +48,8 @@ class TestGeoUploadCspHardening(unittest.TestCase):
             cls.siswa_a.tanda_tangan = '/static/uploads/signatures/sig_test_a.png'
             cls.siswa_a.password = generate_password_hash('TestPass123')
             cls.siswa_a.must_change_password = False
+            cls.siswa_a.is_deleted = False
+            cls.siswa_a.status = "Aktif"
             cls.siswa_a.active_session_token = "sess_geo_a_123"
 
             cls.siswa_b = Siswa.query.filter_by(nis="999902").first()
@@ -65,6 +67,8 @@ class TestGeoUploadCspHardening(unittest.TestCase):
             cls.siswa_b.tanda_tangan = '/static/uploads/signatures/sig_test_b.png'
             cls.siswa_b.password = generate_password_hash('TestPass123')
             cls.siswa_b.must_change_password = False
+            cls.siswa_b.is_deleted = False
+            cls.siswa_b.status = "Aktif"
             cls.siswa_b.active_session_token = "sess_geo_b_456"
 
             db.session.commit()
@@ -101,10 +105,14 @@ class TestGeoUploadCspHardening(unittest.TestCase):
             self.assertFalse(ok)
             self.assertIn("tidak wajar", msg)
 
-            # Akurasi < 1.8 (terlalu sintetis)
-            ok, msg = verify_anti_fake_gps(self.siswa_a_id, -6.1587, 106.8550, 1.2)
+            # Akurasi < 0.5 (terlalu sintetis / indikasi emulator)
+            ok, msg = verify_anti_fake_gps(self.siswa_a_id, -6.1585, 106.8548, 0.2)
             self.assertFalse(ok)
             self.assertIn("tidak wajar", msg)
+
+            # Akurasi normal (1.0m - 1.5m pada smartphone modern) sekarang lolos
+            ok, msg = verify_anti_fake_gps(self.siswa_a_id, -6.1585, 106.8548, 1.2)
+            self.assertTrue(ok, msg)
 
             # Akurasi > 120 (terlalu lemah)
             ok, msg = verify_anti_fake_gps(self.siswa_a_id, -6.1587, 106.8550, 150.0)
@@ -142,7 +150,7 @@ class TestGeoUploadCspHardening(unittest.TestCase):
             now = datetime.now()
             # Siswa A sudah presensi di koordinat tertentu
             pin_lat, pin_lon = -6.158600, 106.854900
-            absen_a = AbsensiHarian.query.filter_by(siswa_id=self.siswa_a_id).first()
+            absen_a = AbsensiHarian.query.filter(AbsensiHarian.siswa_id == self.siswa_a_id, db.func.date(AbsensiHarian.waktu) == now.date()).first()
             if absen_a:
                 absen_a.waktu = now - timedelta(minutes=5)
                 absen_a.latitude = pin_lat
@@ -161,7 +169,33 @@ class TestGeoUploadCspHardening(unittest.TestCase):
                 db.session.add(absen_a)
             db.session.commit()
 
-            # Siswa B mengirim pin yang sama persis (< 1e-6 diff) dalam 15 menit
+            # 1 siswa lain dengan pin identik belum diblokir (mencegah false positive Birthday Effect)
+            ok_1, msg_1 = verify_anti_fake_gps(self.siswa_b_id, pin_lat, pin_lon, 5.0, now_dt=now, is_kiosk=False)
+            self.assertTrue(ok_1, "1 siswa lain di koordinat sama tidak boleh langsung diblokir (toleransi Wi-Fi/coincident)")
+
+            # Tambahkan siswa ketiga dengan pin yang sama persis
+            siswa_c = Siswa.query.filter(Siswa.id != self.siswa_a_id, Siswa.id != self.siswa_b_id).first()
+            if siswa_c:
+                absen_c = AbsensiHarian.query.filter(AbsensiHarian.siswa_id == siswa_c.id, db.func.date(AbsensiHarian.waktu) == now.date()).first()
+                if absen_c:
+                    absen_c.waktu = now - timedelta(minutes=3)
+                    absen_c.latitude = pin_lat
+                    absen_c.longitude = pin_lon
+                else:
+                    absen_c = AbsensiHarian(
+                        siswa_id=siswa_c.id,
+                        kelas="XII PPLG 2",
+                        status="Tepat Waktu",
+                        waktu=now - timedelta(minutes=3),
+                        latitude=pin_lat,
+                        longitude=pin_lon,
+                        tahun_ajaran="2026/2027",
+                        semester="Ganjil"
+                    )
+                    db.session.add(absen_c)
+                db.session.commit()
+
+            # Siswa B mengirim pin yang sama persis setelah 2+ siswa lain ada di pin itu -> BLOKIR
             ok, msg = verify_anti_fake_gps(self.siswa_b_id, pin_lat, pin_lon, 5.0, now_dt=now, is_kiosk=False)
             self.assertFalse(ok)
             self.assertIn("identik persis", msg)

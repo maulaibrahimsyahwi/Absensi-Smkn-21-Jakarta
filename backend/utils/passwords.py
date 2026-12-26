@@ -108,12 +108,18 @@ def needs_password_change(account) -> bool:
     if bool(getattr(account, 'must_change_password', False)):
         return True
 
-    # Khusus akun Siswa: jika belum memiliki password kustom (password is None),
-    # maka akun masih menggunakan NIS default dan wajib mengubah kata sandi.
+    # Khusus akun Siswa: jika belum memiliki password kustom (password is None)
+    # atau masih sama dengan NIS, maka wajib mengubah kata sandi.
     from models import Siswa
     if isinstance(account, Siswa):
         if not getattr(account, 'password', None):
             return True
+        from werkzeug.security import check_password_hash
+        try:
+            if check_password_hash(account.password, str(account.nis).strip()):
+                return True
+        except Exception:
+            pass
 
     return False
 

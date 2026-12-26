@@ -130,7 +130,8 @@ if ($isProd) {
 # 3. Jalankan Backend & Frontend
 if ($Visible) {
     Write-Host "[1/2] Menjalankan Backend ($backendScript) dengan jendela terlihat..." -ForegroundColor Green
-    Start-Process -FilePath "powershell.exe" -ArgumentList "-NoExit", "-Command", "`$host.ui.RawUI.WindowTitle = 'Backend SMKN 21 ($backendScript)'; Set-Location '$backendDir'; .\venv\Scripts\python.exe $backendScript"
+    $backendCmd = if (-not $isProd) { "`$env:FLASK_DEBUG='1'; .\venv\Scripts\python.exe $backendScript" } else { ".\venv\Scripts\python.exe $backendScript" }
+    Start-Process -FilePath "powershell.exe" -ArgumentList "-NoExit", "-Command", "`$host.ui.RawUI.WindowTitle = 'Backend SMKN 21 ($backendScript)'; Set-Location '$backendDir'; $backendCmd"
 
     Write-Host "[2/2] Menjalankan Frontend ($frontendCmd) dengan jendela terlihat..." -ForegroundColor Green
     Start-Process -FilePath "powershell.exe" -ArgumentList "-NoExit", "-Command", "`$host.ui.RawUI.WindowTitle = 'Frontend SMKN 21 ($frontendCmd)'; Set-Location '$frontendDir'; $frontendCmd"
@@ -144,6 +145,9 @@ if ($Visible) {
     $backendPsi.CreateNoWindow = $true
     $backendPsi.UseShellExecute = $false
     $backendPsi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+    if (-not $isProd) {
+        $backendPsi.EnvironmentVariables["FLASK_DEBUG"] = "1"
+    }
     $null = [System.Diagnostics.Process]::Start($backendPsi)
 
     Write-Host "[2/2] Menjalankan Frontend ($frontendCmd) di latar belakang..." -ForegroundColor Green

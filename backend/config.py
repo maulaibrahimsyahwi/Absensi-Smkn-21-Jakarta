@@ -101,6 +101,11 @@ else:
     SECRET_KEY = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
     JWT_SECRET_KEY = os.environ.get('JWT_SECRET_KEY', SECRET_KEY)
 
+# Konfigurasi Reverse Proxy (Nginx)
+# Default False (0): Hanya aktifkan jika backend berada di belakang reverse proxy terpercaya (misal Nginx)
+# yang me-rewrite header X-Forwarded-* dan membuang header palsu dari klien luar (anti-spoofing).
+BEHIND_PROXY = os.environ.get('BEHIND_PROXY', '0').lower() in ('1', 'true', 'yes')
+
 # Konfigurasi Keamanan CORS (Izinkan domain yang ditentukan di .env atau dev server lokal)
 _cors_env = os.environ.get('CORS_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173')
 CORS_ORIGINS = [orig.strip() for orig in _cors_env.split(',') if orig.strip()]
@@ -140,3 +145,42 @@ VALID_JURUSAN_SMKN21 = ['PPLG', 'AKL', 'MPLB', 'BR']
 WAKTU_MULAI_MASUK = time(5, 0, 0)
 WAKTU_BATAS_MASUK = time(6, 30, 0)
 
+
+# Web Push (VAPID) Konfigurasi untuk Notifikasi PWA
+# Pada mode produksi (_IS_PROD=True), kunci privat WAJIB berasal dari environment variable (CWE-798).
+VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY') or None
+VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY') or None
+
+if not _IS_PROD and (not VAPID_PUBLIC_KEY or not VAPID_PRIVATE_KEY):
+    # Mode development lokal: muat atau buat sepasang kunci EC P-256 valid di backend/.vapid_dev.json (gitignored)
+    _dev_vapid_path = os.path.join(BASE_DIR, '.vapid_dev.json')
+    try:
+        import json as _json
+        import base64 as _b64
+        if os.path.exists(_dev_vapid_path):
+            with open(_dev_vapid_path, 'r', encoding='utf-8') as _vf:
+                _vdata = _json.load(_vf)
+            VAPID_PUBLIC_KEY = VAPID_PUBLIC_KEY or _vdata.get('public_key')
+            VAPID_PRIVATE_KEY = VAPID_PRIVATE_KEY or _vdata.get('private_key')
+        if not VAPID_PUBLIC_KEY or not VAPID_PRIVATE_KEY:
+            from py_vapid import Vapid
+            from cryptography.hazmat.primitives import serialization
+            _v = Vapid()
+            _v.generate_keys()
+            _raw_pub = _v.public_key.public_bytes(
+                serialization.Encoding.X962,
+                serialization.PublicFormat.UncompressedPoint,
+            )
+            _priv_der = _v.private_key.private_bytes(
+                serialization.Encoding.DER,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+            VAPID_PUBLIC_KEY = _b64.urlsafe_b64encode(_raw_pub).rstrip(b'=').decode('ascii')
+            VAPID_PRIVATE_KEY = _b64.urlsafe_b64encode(_priv_der).rstrip(b'=').decode('ascii')
+            with open(_dev_vapid_path, 'w', encoding='utf-8') as _vf:
+                _json.dump({'public_key': VAPID_PUBLIC_KEY, 'private_key': VAPID_PRIVATE_KEY}, _vf)
+    except Exception:
+        pass
+
+VAPID_CLAIM_EMAIL = os.environ.get('VAPID_CLAIM_EMAIL', 'mailto:pusat.informasi@smkn21.sch.id')

@@ -29,7 +29,27 @@ def migrate_postgres_columns(conn):
         "ALTER TABLE siswa ADD COLUMN IF NOT EXISTS last_totp_step BIGINT;",
         "ALTER TABLE siswa ADD COLUMN IF NOT EXISTS privacy_consent_at TIMESTAMP;",
         "ALTER TABLE siswa ALTER COLUMN two_factor_secret TYPE TEXT;",
+        # Twin grouping & Ketua Kelas
+        "ALTER TABLE siswa ADD COLUMN IF NOT EXISTS twin_group_id VARCHAR(50);",
+        "ALTER TABLE siswa ADD COLUMN IF NOT EXISTS is_twin BOOLEAN DEFAULT FALSE;",
+        "CREATE INDEX IF NOT EXISTS ix_siswa_twin_group_id ON siswa (twin_group_id);",
+        "ALTER TABLE siswa ADD COLUMN IF NOT EXISTS is_ketua_kelas BOOLEAN DEFAULT FALSE;",
+        "CREATE INDEX IF NOT EXISTS ix_siswa_is_ketua_kelas ON siswa (is_ketua_kelas);",
+        # Push Subscriptions for PWA Web Push
+        """CREATE TABLE IF NOT EXISTS push_subscriptions (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER,
+            role VARCHAR(20) NOT NULL DEFAULT 'siswa',
+            endpoint TEXT NOT NULL UNIQUE,
+            p256dh VARCHAR(255) NOT NULL,
+            auth VARCHAR(255) NOT NULL,
+            user_agent VARCHAR(255),
+            created_at TIMESTAMP NOT NULL,
+            updated_at TIMESTAMP
+        );""",
+        "CREATE INDEX IF NOT EXISTS ix_push_subscriptions_user_id ON push_subscriptions (user_id);",
         # Users
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS jenis_kelamin VARCHAR(20) DEFAULT 'Laki-laki';",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS foto_profil TEXT;",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS active_session_token VARCHAR(128);",
         "ALTER TABLE users ALTER COLUMN active_session_token TYPE VARCHAR(128);",
@@ -52,6 +72,7 @@ def migrate_postgres_columns(conn):
         "ALTER TABLE pelanggaran_siswa ADD COLUMN IF NOT EXISTS tahun_ajaran VARCHAR(20) DEFAULT '2026/2027';",
         "ALTER TABLE pelanggaran_siswa ADD COLUMN IF NOT EXISTS semester VARCHAR(10) DEFAULT 'Ganjil';",
         # Absensi Harian
+        "ALTER TABLE absensi_harian ALTER COLUMN status TYPE VARCHAR(60);",
         "ALTER TABLE absensi_harian ADD COLUMN IF NOT EXISTS kelas VARCHAR(50);",
         "ALTER TABLE absensi_harian ADD COLUMN IF NOT EXISTS device_id VARCHAR(64);",
         "ALTER TABLE absensi_harian ADD COLUMN IF NOT EXISTS is_flagged_proxy BOOLEAN DEFAULT FALSE;",
@@ -61,8 +82,16 @@ def migrate_postgres_columns(conn):
         "ALTER TABLE absensi_harian ADD COLUMN IF NOT EXISTS latitude FLOAT;",
         "ALTER TABLE absensi_harian ADD COLUMN IF NOT EXISTS longitude FLOAT;",
         "ALTER TABLE absensi_harian ADD COLUMN IF NOT EXISTS sumber VARCHAR(20) DEFAULT 'online';",
-        # Absensi Perpustakaan
+        # Absensi Perpustakaan (Anggota Sekolah & Tamu Sekolah)
         "ALTER TABLE absensi_perpustakaan ADD COLUMN IF NOT EXISTS kelas VARCHAR(50);",
+        "ALTER TABLE absensi_perpustakaan ALTER COLUMN siswa_id DROP NOT NULL;",
+        "ALTER TABLE absensi_perpustakaan ALTER COLUMN keperluan TYPE VARCHAR(200);",
+        "ALTER TABLE absensi_perpustakaan ADD COLUMN IF NOT EXISTS tipe_pengunjung VARCHAR(20) NOT NULL DEFAULT 'anggota';",
+        "ALTER TABLE absensi_perpustakaan ADD COLUMN IF NOT EXISTS nama_tamu VARCHAR(120);",
+        "ALTER TABLE absensi_perpustakaan ADD COLUMN IF NOT EXISTS status_instansi VARCHAR(150);",
+        "ALTER TABLE absensi_perpustakaan ADD COLUMN IF NOT EXISTS kontak_tamu VARCHAR(60);",
+        "ALTER TABLE absensi_perpustakaan ADD COLUMN IF NOT EXISTS tanda_tangan_tamu TEXT;",
+        "CREATE INDEX IF NOT EXISTS ix_absensi_perpustakaan_tipe ON absensi_perpustakaan (tipe_pengunjung);",
         # Pengaturan Jadwal
         "ALTER TABLE pengaturan_jadwal ADD COLUMN IF NOT EXISTS tahun_ajaran VARCHAR(20) DEFAULT '2026/2027';",
         "ALTER TABLE pengaturan_jadwal ADD COLUMN IF NOT EXISTS semester VARCHAR(10) DEFAULT 'Ganjil';",
@@ -88,13 +117,113 @@ def migrate_postgres_columns(conn):
         # 6. Anti-Duplikasi Keterlambatan: Hapus duplikat harian lama lalu pasang Unique Index parsial
         "DELETE FROM pelanggaran_siswa a USING pelanggaran_siswa b WHERE a.id > b.id AND a.siswa_id = b.siswa_id AND a.jenis_pelanggaran = 'Terlambat masuk sekolah' AND b.jenis_pelanggaran = 'Terlambat masuk sekolah' AND CAST(a.tanggal_waktu AS DATE) = CAST(b.tanggal_waktu AS DATE);",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_pelanggaran_terlambat_harian ON pelanggaran_siswa (siswa_id, (CAST(tanggal_waktu AS DATE))) WHERE jenis_pelanggaran = 'Terlambat masuk sekolah';",
+        # 7. Modul PKL Kelas XII (Master DUDI, Penempatan Lintas Angkatan, Logbook Harian)
+        """CREATE TABLE IF NOT EXISTS tempat_pkl (
+            id SERIAL PRIMARY KEY,
+            nama_perusahaan VARCHAR(150) NOT NULL,
+            bidang_usaha VARCHAR(120),
+            jurusan_terkait VARCHAR(100),
+            alamat TEXT,
+            kota VARCHAR(80),
+            kontak_pic VARCHAR(120),
+            catatan TEXT,
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_by VARCHAR(100),
+            created_at TIMESTAMP,
+            updated_at TIMESTAMP
+        );""",
+        """CREATE TABLE IF NOT EXISTS penempatan_pkl (
+            id SERIAL PRIMARY KEY,
+            siswa_id INTEGER NOT NULL REFERENCES siswa(id),
+            tempat_pkl_id INTEGER NOT NULL REFERENCES tempat_pkl(id),
+            tahun_ajaran VARCHAR(20) NOT NULL DEFAULT '2026/2027',
+            kelas_saat_pkl VARCHAR(50),
+            tanggal_mulai DATE NOT NULL,
+            tanggal_selesai DATE NOT NULL,
+            pembimbing_sekolah VARCHAR(120),
+            pembimbing_dudi VARCHAR(120),
+            status VARCHAR(20) NOT NULL DEFAULT 'Aktif',
+            catatan TEXT,
+            created_by VARCHAR(100),
+            created_at TIMESTAMP,
+            updated_at TIMESTAMP
+        );""",
+        """CREATE TABLE IF NOT EXISTS logbook_pkl (
+            id SERIAL PRIMARY KEY,
+            penempatan_id INTEGER NOT NULL REFERENCES penempatan_pkl(id),
+            siswa_id INTEGER NOT NULL REFERENCES siswa(id),
+            tanggal DATE NOT NULL,
+            waktu_absen TIMESTAMP NOT NULL,
+            status_kehadiran VARCHAR(40) NOT NULL DEFAULT 'Tepat Waktu (PKL)',
+            latitude FLOAT,
+            longitude FLOAT,
+            accuracy FLOAT,
+            kegiatan TEXT NOT NULL,
+            kendala TEXT,
+            foto_kegiatan TEXT,
+            catatan_pembimbing TEXT,
+            created_at TIMESTAMP,
+            updated_at TIMESTAMP
+        );""",
+        "CREATE INDEX IF NOT EXISTS ix_penempatan_pkl_siswa_status ON penempatan_pkl (siswa_id, status);",
+        "CREATE INDEX IF NOT EXISTS ix_penempatan_pkl_tempat ON penempatan_pkl (tempat_pkl_id, tahun_ajaran);",
+        "ALTER TABLE penempatan_pkl ADD COLUMN IF NOT EXISTS surat_penerimaan TEXT;",
+        "ALTER TABLE penempatan_pkl ADD COLUMN IF NOT EXISTS alasan_penolakan TEXT;",
+        "ALTER TABLE penempatan_pkl ADD COLUMN IF NOT EXISTS disetujui_oleh VARCHAR(100);",
+        "ALTER TABLE pengaturan_jadwal ADD COLUMN IF NOT EXISTS pendaftaran_pkl_dibuka BOOLEAN NOT NULL DEFAULT FALSE;",
+        "ALTER TABLE pengaturan_jadwal ADD COLUMN IF NOT EXISTS mode_darurat_activated_at TIMESTAMP;",
+        "ALTER TABLE pengaturan_jadwal ADD COLUMN IF NOT EXISTS mode_darurat_deactivated_at TIMESTAMP;",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_logbook_pkl_siswa_tanggal ON logbook_pkl (siswa_id, tanggal);",
+        "CREATE INDEX IF NOT EXISTS ix_logbook_pkl_tanggal ON logbook_pkl (tanggal DESC);",
+        """CREATE TABLE IF NOT EXISTS master_kelas (
+            id SERIAL PRIMARY KEY,
+            nama VARCHAR(50) NOT NULL UNIQUE,
+            tingkat VARCHAR(10) NOT NULL,
+            jurusan VARCHAR(30) NOT NULL,
+            nama_jurusan VARCHAR(120),
+            urutan INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMP
+        );""",
+        "CREATE INDEX IF NOT EXISTS ix_master_kelas_jurusan_tingkat ON master_kelas (jurusan, tingkat);",
+        # Audit Logs: Kolom lokasi & koordinat GPS untuk Riwayat Login + Google Maps
+        "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS latitude FLOAT;",
+        "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS longitude FLOAT;",
+        "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS lokasi VARCHAR(180);",
+        # 8. Keamanan Supabase Security Advisor: Aktifkan RLS pada seluruh tabel baru agar tertutup dari akses anon publik PostgREST
+        "ALTER TABLE IF EXISTS public.push_subscriptions ENABLE ROW LEVEL SECURITY;",
+        "ALTER TABLE IF EXISTS public.master_kelas ENABLE ROW LEVEL SECURITY;",
+        "ALTER TABLE IF EXISTS public.tempat_pkl ENABLE ROW LEVEL SECURITY;",
+        "ALTER TABLE IF EXISTS public.penempatan_pkl ENABLE ROW LEVEL SECURITY;",
+        "ALTER TABLE IF EXISTS public.logbook_pkl ENABLE ROW LEVEL SECURITY;",
     ]
+    # Eksekusi seluruh migrasi idempoten dalam 1 round-trip PostgreSQL (hemat ~25 detik latency pooler)
+    try:
+        blocks = []
+        for cmd in pg_commands:
+            clean_cmd = cmd.strip().rstrip(";")
+            if clean_cmd:
+                blocks.append(f"BEGIN {clean_cmd}; EXCEPTION WHEN OTHERS THEN NULL; END;")
+        do_sql = "DO $mig$\nBEGIN\n" + "\n".join(blocks) + "\nEND\n$mig$;"
+        conn.execute(db.text(do_sql))
+        conn.commit()
+        return
+    except Exception as batch_err:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        print(f"[PG MIGRATION] Fallback per-statement mode: {batch_err}")
+
     for cmd in pg_commands:
         try:
             conn.execute(db.text(cmd))
+            conn.commit()
         except Exception as e:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
             print(f"[PG MIGRATION] Notice on '{cmd}': {e}")
-    conn.commit()
 
 
 def seed_default_staff():
@@ -119,17 +248,18 @@ def seed_default_staff():
         print("[INIT] Database PostgreSQL dan akun staf siap.")
 
     if not User.query.filter_by(username='petugas_perpus').first():
-        init_perpus_pass = os.environ.get('INITIAL_PERPUS_PASSWORD') or 'perpus21'
+        init_perpus_pass = os.environ.get('INITIAL_PERPUS_PASSWORD') or generate_initial_password(length=12)
         perpus_user = User(
             username='petugas_perpus',
             password=generate_password_hash(init_perpus_pass, method='scrypt'),
             nama='Petugas Perpustakaan SMKN 21',
             role='perpus',
-            must_change_password=False
+            must_change_password=True
         )
         db.session.add(perpus_user)
         db.session.commit()
         print(f"[SECURITY ALERT] Akun perpustakaan baru dibuat dengan username: petugas_perpus, password: {init_perpus_pass}")
+        print("[SECURITY ALERT] Wajib segera login dan ganti password akun petugas_perpus!")
 
 
 def seed_default_schedule():
@@ -151,6 +281,71 @@ def seed_default_schedule():
             print("[INIT] Pengaturan jadwal operasional default berhasil diinisiasi di PostgreSQL.")
     except Exception as e:
         print(f"[INIT WARNING] Gagal inisiasi jadwal default: {e}")
+
+
+def seed_default_kelas():
+    """
+    Inisialisasi Master Kelas default SMKN 21 Jakarta satu kali saja saat tabel masih kosong
+    dan belum pernah ada riwayat pengelolaan/penghapusan kelas oleh Admin.
+    """
+    try:
+        from models import MasterKelas, Siswa, AuditLog
+        if MasterKelas.query.count() > 0:
+            return
+        if AuditLog.query.filter(AuditLog.action.in_(['DELETE_KELAS', 'CREATE_KELAS'])).first():
+            return
+
+        default_jurusan = [
+            ("PPLG", "Pengembangan Perangkat Lunak & Gim"),
+            ("AKL", "Akuntansi & Keuangan Lembaga"),
+            ("MPLB", "Manajemen Perkantoran & Layanan Bisnis"),
+            ("BR", "Bisnis Ritel"),
+        ]
+        jurusan_label_map = dict(default_jurusan)
+        seen = set()
+        order_idx = 0
+
+        for kode, label in default_jurusan:
+            for tingkat in ("X", "XI", "XII"):
+                for nomor in (1, 2):
+                    nama = f"{tingkat} {kode} {nomor}"
+                    if nama not in seen:
+                        seen.add(nama)
+                        order_idx += 1
+                        db.session.add(MasterKelas(
+                            nama=nama,
+                            tingkat=tingkat,
+                            jurusan=kode,
+                            nama_jurusan=label,
+                            urutan=order_idx,
+                        ))
+
+        # Ikut sertakan kelas tambahan yang sudah terpakai oleh siswa aktif di database
+        existing_classes = db.session.query(Siswa.kelas).filter(
+            (Siswa.is_deleted == False) | (Siswa.is_deleted == None)
+        ).distinct().all()
+        for (raw_kls,) in existing_classes:
+            kls = " ".join(str(raw_kls or "").strip().upper().split())
+            if not kls or kls in seen:
+                continue
+            parts = kls.split(" ")
+            tingkat = parts[0] if parts[0] in ("X", "XI", "XII") else "X"
+            jur = parts[1] if len(parts) >= 2 else "UMUM"
+            seen.add(kls)
+            order_idx += 1
+            db.session.add(MasterKelas(
+                nama=kls,
+                tingkat=tingkat,
+                jurusan=jur,
+                nama_jurusan=jurusan_label_map.get(jur, ""),
+                urutan=order_idx,
+            ))
+
+        db.session.commit()
+        print(f"[INIT] Master kelas default SMKN 21 ({len(seen)} kelas) berhasil diinisiasi.")
+    except Exception as e:
+        db.session.rollback()
+        print(f"[INIT WARNING] Gagal inisiasi master kelas default: {e}")
 
 
 def sync_legacy_data():
@@ -175,10 +370,11 @@ def migrate_encrypt_sensitive_data():
         from models import Siswa, User
 
         updated_siswa = 0
+        # Filter langsung di SQL: hanya ambil baris yang benar-benar masih plaintext (hemat bandwidth & waktu boot)
         siswa_list = Siswa.query.filter(
-            (Siswa.face_encoding != None) |
-            (Siswa.two_factor_secret != None) |
-            (Siswa.tanda_tangan != None)
+            ((Siswa.face_encoding != None) & (~Siswa.face_encoding.startswith(CIPHER_PREFIX))) |
+            ((Siswa.two_factor_secret != None) & (~Siswa.two_factor_secret.startswith(CIPHER_PREFIX))) |
+            ((Siswa.tanda_tangan != None) & (~Siswa.tanda_tangan.startswith(CIPHER_PREFIX)))
         ).all()
         for s in siswa_list:
             changed = False
@@ -196,8 +392,8 @@ def migrate_encrypt_sensitive_data():
 
         updated_users = 0
         user_list = User.query.filter(
-            (User.two_factor_secret != None) |
-            (User.tanda_tangan != None)
+            ((User.two_factor_secret != None) & (~User.two_factor_secret.startswith(CIPHER_PREFIX))) |
+            ((User.tanda_tangan != None) & (~User.tanda_tangan.startswith(CIPHER_PREFIX)))
         ).all()
         for u in user_list:
             changed = False
@@ -218,10 +414,18 @@ def migrate_encrypt_sensitive_data():
         print(f"[SECURITY WARNING] Kendala migrasi enkripsi at-rest: {e_crypto}")
 
 
-def run_db_migrations(app):
+_MIGRATIONS_COMPLETED = False
+
+
+def run_db_migrations(app, force=False):
     """
     Menjalankan seluruh tahapan migrasi dan inisialisasi basis data PostgreSQL secara terstruktur.
+    Menggunakan guard idempoten agar tidak pernah dieksekusi ganda dalam proses yang sama.
     """
+    global _MIGRATIONS_COMPLETED
+    if _MIGRATIONS_COMPLETED and not force:
+        return
+
     with app.app_context():
         try:
             db.create_all()
@@ -230,7 +434,9 @@ def run_db_migrations(app):
 
             seed_default_staff()
             seed_default_schedule()
+            seed_default_kelas()
             sync_legacy_data()
             migrate_encrypt_sensitive_data()
+            _MIGRATIONS_COMPLETED = True
         except Exception as e:
             print(f"[MIGRATION WARNING] Kendala inisialisasi/migrasi PostgreSQL: {e}")

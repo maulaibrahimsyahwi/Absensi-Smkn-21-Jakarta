@@ -150,9 +150,14 @@ def test_rush_hour():
         # Find active student with face
         test_student = Siswa.query.filter(Siswa.face_encoding != None, Siswa.is_deleted == False).first()
         if test_student:
+            from werkzeug.security import generate_password_hash
+            from utils.auth_middleware import invalidate_account_cache
+            test_student.must_change_password = False
+            test_student.password_hash = generate_password_hash("SecureTestPass123!#")
             if not test_student.active_session_token:
                 test_student.active_session_token = "rush-test-session"
-                db.session.commit()
+            db.session.commit()
+            invalidate_account_cache('siswa', test_student.id)
             token = generate_token(test_student.id, 'siswa', test_student.nis, session_token=test_student.active_session_token)
             headers = {'Authorization': f'Bearer {token}'}
 

@@ -95,10 +95,8 @@ if __name__ == "__main__":
     logging.info("[READY] Concurrency Ready: Multi-Core OpenCV + High-Performance PostgreSQL (Supabase Pooler)")
     logging.info("================================================================")
 
-    # Pastikan skema tabel & migrasi basis data dieksekusi sebelum menerima request
+    # Pastikan skema tabel & migrasi basis data siap (idempoten, tidak diulang jika sudah selesai saat import app)
     try:
-        with app.app_context():
-            db.create_all()
         run_db_migrations(app)
         logging.info("[DB] Sinkronisasi skema & migrasi database selesai.")
     except Exception as e:

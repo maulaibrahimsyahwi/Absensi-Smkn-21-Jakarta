@@ -224,10 +224,11 @@ def token_required(f):
                     }), 401
 
                 # ================= PERPUS DEVICE BINDING ENFORCEMENT =================
-                if role == 'perpus':
-                    req_device_id = request.headers.get("X-Device-ID") or request.headers.get("x-device-id")
+                # Izinkan /api/auth/logout selalu dieksekusi agar kunci perangkat dapat dilepas dengan bersih saat keluar
+                if role == 'perpus' and curr_ep != 'auth.logout' and curr_path != '/api/auth/logout':
+                    req_device_id = (request.headers.get("X-Device-ID") or request.headers.get("x-device-id") or "").strip()
                     bound_device = cached.get('active_device_id')
-                    if bound_device and req_device_id and bound_device != req_device_id:
+                    if not bound_device or not req_device_id or not secrets.compare_digest(str(bound_device), str(req_device_id)):
                         return jsonify({
                             'status': 'error',
                             'error_code': 'DEVICE_BINDING_MISMATCH',
@@ -253,7 +254,7 @@ def token_required(f):
 
                 if role == 'siswa':
                     user_account = Siswa.query.get(user_id)
-                    if not user_account:
+                    if not user_account or getattr(user_account, 'is_deleted', False) or getattr(user_account, 'status', '') == 'Mutasi':
                         with _account_cache_lock:
                             _evict_expired_account_cache(now_ts)
                             _account_cache[cache_key] = {'deleted': True, 'timestamp': now_ts}
@@ -284,6 +285,14 @@ def token_required(f):
                             'error_code': 'ACCOUNT_DELETED',
                             'message': 'Akun staf/guru/petugas Anda telah dinonaktifkan atau dihapus dari sistem. Sesi login telah dihentikan.'
                         }), 401
+                    db_role = str(getattr(user_account, 'role', '') or '').strip().lower()
+                    if db_role != role:
+                        invalidate_account_cache(role, user_id)
+                        return jsonify({
+                            'status': 'error',
+                            'error_code': 'SESSION_TERMINATED',
+                            'message': 'Peran wewenang akun Anda telah diperbarui. Silakan login ulang.'
+                        }), 401
                 
                 request.current_user_obj = user_account
 
@@ -297,10 +306,10 @@ def token_required(f):
                     }), 401
 
                 # ================= PERPUS DEVICE BINDING ENFORCEMENT =================
-                if role == 'perpus':
-                    req_device_id = request.headers.get("X-Device-ID") or request.headers.get("x-device-id")
+                if role == 'perpus' and curr_ep != 'auth.logout' and curr_path != '/api/auth/logout':
+                    req_device_id = (request.headers.get("X-Device-ID") or request.headers.get("x-device-id") or "").strip()
                     bound_device = getattr(user_account, 'active_device_id', None)
-                    if bound_device and req_device_id and bound_device != req_device_id:
+                    if not bound_device or not req_device_id or not secrets.compare_digest(str(bound_device), str(req_device_id)):
                         return jsonify({
                             'status': 'error',
                             'error_code': 'DEVICE_BINDING_MISMATCH',

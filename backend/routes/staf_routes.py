@@ -1,11 +1,22 @@
 from flask import Blueprint, request, jsonify
+from utils.response_utils import api_internal_error
 from werkzeug.security import generate_password_hash
 from models import db, User
-from utils.auth_middleware import token_required, role_required
+from utils.auth_middleware import token_required, role_required, invalidate_account_cache
 from utils.passwords import generate_initial_password, validate_new_password
 from utils.audit_trail import record_audit_log
+from utils.file_storage import generate_signed_file_url
 
 staf_bp = Blueprint('staf', __name__)
+
+
+def _normalize_jenis_kelamin(val, default="Laki-laki"):
+    s = str(val or "").strip().lower()
+    if s in ("perempuan", "p", "wanita", "female", "f"):
+        return "Perempuan"
+    if s in ("laki-laki", "l", "pria", "male", "m"):
+        return "Laki-laki"
+    return default
 
 @staf_bp.route('/api/staf', methods=['GET'])
 @token_required
@@ -19,15 +30,20 @@ def get_all_staf():
         users = User.query.order_by(User.role.asc(), User.nama.asc()).all()
         result = []
         for u in users:
+            # Untuk akun perpus, hanya laporkan terkunci di perangkat bila masih memiliki sesi aktif
+            has_active_session = bool(getattr(u, 'active_session_token', None))
+            active_dev = getattr(u, 'active_device_id', None) if (u.role != 'perpus' or has_active_session) else None
             result.append({
                 "id": u.id,
                 "username": u.username,
                 "nama": u.nama,
                 "role": u.role,
-                "active_device_id": getattr(u, 'active_device_id', None),
+                "jenis_kelamin": getattr(u, 'jenis_kelamin', 'Laki-laki') or 'Laki-laki',
+                "active_device_id": active_dev,
+                "is_session_active": has_active_session,
                 "last_active_at": u.last_active_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(u, 'last_active_at', None) else None,
                 "has_signature": bool(u.tanda_tangan),
-                "foto_profil": u.foto_profil,
+                "foto_profil": generate_signed_file_url(u.foto_profil) if u.foto_profil else None,
                 "must_change_password": bool(getattr(u, 'must_change_password', False)),
                 "created_at": u.created_at.strftime("%Y-%m-%d %H:%M:%S") if u.created_at else None
             })
@@ -37,7 +53,7 @@ def get_all_staf():
             "total": len(result)
         })
     except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @staf_bp.route('/api/staf', methods=['POST'])
@@ -53,6 +69,7 @@ def create_staf():
     username = str(data.get('nip') or data.get('username') or '').strip().lower()
     password = str(data.get('password', '')).strip()
     role = str(data.get('role', 'piket')).strip().lower()
+    jenis_kelamin = _normalize_jenis_kelamin(data.get('jenis_kelamin'), default='Laki-laki')
 
     if not nama:
         return jsonify({"success": False, "message": "Nama lengkap guru/staf wajib diisi."}), 400
@@ -78,6 +95,7 @@ def create_staf():
             password=generate_password_hash(password, method='scrypt'),
             nama=nama,
             role=role,
+            jenis_kelamin=jenis_kelamin,
             must_change_password=True
         )
         db.session.add(new_user)
@@ -101,7 +119,7 @@ def create_staf():
         }), 201
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @staf_bp.route('/api/staf/<int:id>', methods=['PUT'])
@@ -117,18 +135,28 @@ def update_staf(id):
         return jsonify({"success": False, "message": "Data akun tidak ditemukan."}), 404
 
     data = request.json or {}
+    old_role = user.role
     nama = str(data.get('nama', '')).strip()
     username = str(data.get('username', '')).strip().lower()
     password = str(data.get('password', '')).strip()
     role = str(data.get('role', '')).strip().lower()
+    jenis_kelamin_raw = data.get('jenis_kelamin')
 
     if nama:
         user.nama = nama
+    if jenis_kelamin_raw is not None and str(jenis_kelamin_raw).strip():
+        user.jenis_kelamin = _normalize_jenis_kelamin(
+            jenis_kelamin_raw,
+            default=getattr(user, 'jenis_kelamin', 'Laki-laki') or 'Laki-laki',
+        )
     if role and role in ('admin', 'piket', 'perpus'):
         # Lindungi akun admin utama agar tidak berubah role secara tidak sengaja
         if user.username == 'admin' and role != 'admin':
             return jsonify({"success": False, "message": "Role akun Administrator utama tidak dapat diubah."}), 403
-        user.role = role
+        if user.role != role:
+            user.role = role
+            user.active_session_token = None  # Cabut sesi lama agar token role lama tidak bertahan (AUD-02)
+            user.active_device_id = None
     if username and username != user.username:
         if User.query.filter_by(username=username).first():
             return jsonify({"success": False, "message": f"Username '{username}' sudah digunakan akun lain."}), 400
@@ -142,6 +170,9 @@ def update_staf(id):
 
     try:
         db.session.commit()
+        invalidate_account_cache(old_role, user.id)
+        if user.role != old_role:
+            invalidate_account_cache(user.role, user.id)
         current_u = getattr(request, 'current_user', {})
         record_audit_log(
             user_id=current_u.get('user_id'),
@@ -159,7 +190,7 @@ def update_staf(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @staf_bp.route('/api/staf/<int:id>', methods=['DELETE'])
@@ -182,6 +213,7 @@ def delete_staf(id):
         role_guru = user.role
         db.session.delete(user)
         db.session.commit()
+        invalidate_account_cache(role_guru, id)
         current_u = getattr(request, 'current_user', {})
         record_audit_log(
             user_id=current_u.get('user_id'),
@@ -198,7 +230,7 @@ def delete_staf(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @staf_bp.route('/api/staf/<int:id>/reset_password', methods=['POST'])
@@ -223,6 +255,7 @@ def reset_staf_password(id):
         user.must_change_password = True
         user.active_session_token = None  # Cabut sesi aktif lama
         db.session.commit()
+        invalidate_account_cache(user.role, user.id)
 
         current_u = getattr(request, 'current_user', {})
         record_audit_log(
@@ -242,7 +275,7 @@ def reset_staf_password(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @staf_bp.route('/api/staf/<int:id>/reset_signature', methods=['POST'])
@@ -277,7 +310,7 @@ def reset_staf_signature(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @staf_bp.route('/api/admin/perpus/reset-device', methods=['POST'])
@@ -305,6 +338,7 @@ def reset_perpus_device():
                 }), 404
             
             user.active_device_id = None
+            user.active_session_token = None  # Cabut sesi kiosk lama agar perangkat terlepas tuntas (AUD-05)
             db.session.commit()
             invalidate_account_cache(user.role, user.id)
 
@@ -327,6 +361,7 @@ def reset_perpus_device():
         perpus_users = User.query.filter_by(role="perpus").all()
         for p_user in perpus_users:
             p_user.active_device_id = None
+            p_user.active_session_token = None
             invalidate_account_cache(p_user.role, p_user.id)
         db.session.commit()
 
@@ -346,7 +381,7 @@ def reset_perpus_device():
         }), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({"status": "error", "success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 

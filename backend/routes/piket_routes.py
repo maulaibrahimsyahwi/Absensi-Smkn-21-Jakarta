@@ -1,4 +1,5 @@
 from datetime import datetime, date, time
+from utils.response_utils import api_internal_error
 from flask import Blueprint, request, jsonify
 from sqlalchemy.orm import joinedload
 from models import db, Siswa, IzinPiket, AbsensiHarian, PengajuanIzin, PelanggaranSiswa, PengaturanJadwal
@@ -88,7 +89,20 @@ def create_izin_piket():
         }), 400
 
     tanda_tangan_petugas = save_base64_file(raw_petugas_sig, subfolder='signatures', prefix="sig_piket_petugas")
-    tanda_tangan_siswa = save_base64_file(raw_siswa_sig, subfolder='signatures', prefix=f"sig_piket_{siswa.nis}") if raw_siswa_sig else None
+    if not tanda_tangan_petugas:
+        return jsonify({
+            "success": False,
+            "message": "Format tanda tangan digital Guru Piket tidak valid (wajib citra PNG/JPG/WEBP maksimal 250 KB)."
+        }), 400
+
+    tanda_tangan_siswa = None
+    if raw_siswa_sig:
+        tanda_tangan_siswa = save_base64_file(raw_siswa_sig, subfolder='signatures', prefix=f"sig_piket_{siswa.nis}")
+        if not tanda_tangan_siswa:
+            return jsonify({
+                "success": False,
+                "message": "Format tanda tangan digital siswa tidak valid (wajib citra PNG/JPG/WEBP maksimal 250 KB)."
+            }), 400
 
 
     # Validasi Geofence Guru Piket: Hanya boleh diterbitkan jika perangkat piket berada di lingkungan SMKN 21
@@ -129,9 +143,9 @@ def create_izin_piket():
             catat_pelanggaran_terlambat(
                 siswa=siswa,
                 waktu=waktu_izin,
-                sumber="Meja Guru Piket (Surat Izin Masuk)",
+                sumber="Izin Masuk (Guru Piket)",
                 petugas=petugas_piket or "Guru Piket SMKN 21",
-                alasan=alasan or f"Terlambat hadir di sekolah (Jam ke-{jam_ke or '-'})",
+                alasan=alasan or f"Datang terlambat jam ke-{jam_ke or '-'}",
                 tanda_tangan_siswa=tanda_tangan_siswa
             )
 
@@ -144,7 +158,7 @@ def create_izin_piket():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @piket_bp.route('/api/piket/izin', methods=['GET'])
@@ -216,7 +230,7 @@ def delete_izin_piket(id):
         return jsonify({"success": True, "message": "Surat izin piket dan catatan keterlambatan terkait (jika ada) berhasil dihapus."})
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @piket_bp.route('/api/piket/summary_today', methods=['GET'])
@@ -275,7 +289,7 @@ def get_piket_summary_today():
             }
         })
     except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 # ================= PUSAT NOTIFIKASI GURU PIKET (EVENT-DRIVEN & ACTIONABLE) =================
@@ -451,7 +465,16 @@ def toggle_mode_darurat():
         cfg = PengaturanJadwal()
         db.session.add(cfg)
 
-    cfg.mode_darurat_jaringan = bool(aktif)
+    new_mode = bool(aktif)
+    now_dt = now_wib()
+    if new_mode and not cfg.mode_darurat_jaringan:
+        cfg.mode_darurat_activated_at = now_dt
+        cfg.mode_darurat_deactivated_at = None
+    elif not new_mode and cfg.mode_darurat_jaringan:
+        cfg.mode_darurat_deactivated_at = now_dt
+    elif new_mode and not getattr(cfg, 'mode_darurat_activated_at', None):
+        cfg.mode_darurat_activated_at = now_dt
+    cfg.mode_darurat_jaringan = new_mode
     if toleransi is not None:
         try:
             cfg.toleransi_darurat_menit = max(5, min(60, int(toleransi)))
@@ -900,7 +923,7 @@ def verifikasi_presensi_flag(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal memproses verifikasi presensi: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal memproses verifikasi presensi. Silakan coba lagi.")
 
 
 @piket_bp.route('/api/piket/presensi/flagged', methods=['GET'])
@@ -931,7 +954,7 @@ def get_flagged_presensi():
             "data": [r.to_dict() for r in records]
         })
     except Exception as e:
-        return jsonify({"success": False, "message": f"Gagal mengambil daftar presensi flagged: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal mengambil daftar presensi flagged. Silakan coba lagi.")
 
 
 

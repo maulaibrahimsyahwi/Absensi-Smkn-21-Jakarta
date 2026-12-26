@@ -1,11 +1,12 @@
 from datetime import datetime, date, time, timedelta
+from utils.response_utils import api_internal_error
 import calendar
 from flask import Blueprint, request, jsonify
 from sqlalchemy import extract
 from sqlalchemy.orm import joinedload
 from models import db, Siswa, AbsensiHarian, AbsensiPerpustakaan, PengajuanIzin, PelanggaranSiswa, AuditLog, PengaturanJadwal
 from utils.auth_middleware import token_required, role_required
-from utils.helpers import get_holiday_status, get_date_range
+from utils.helpers import get_holiday_status, get_date_range, now_wib
 from utils.realtime_bus import notify_data_changed
 
 rekap_bp = Blueprint('rekap', __name__)
@@ -51,14 +52,19 @@ def get_rekap_harian():
 def get_rekap_perpus():
     bulan = request.args.get('bulan')
     tahun = request.args.get('tahun')
+    tipe = str(request.args.get('tipe') or '').strip().lower()
     page = request.args.get('page', type=int)
     per_page = request.args.get('per_page', 50, type=int)
     
-    # Gunakan joinedload untuk mengeliminasi N+1 SQL query
+    # Gunakan joinedload untuk mengeliminasi N+1 SQL query (LEFT OUTER JOIN aman untuk tamu dengan siswa_id NULL)
     query = AbsensiPerpustakaan.query.options(joinedload(AbsensiPerpustakaan.siswa))
     start_dt, end_dt = get_date_range(tahun, bulan)
     if start_dt and end_dt:
         query = query.filter(AbsensiPerpustakaan.waktu >= start_dt, AbsensiPerpustakaan.waktu <= end_dt)
+    if tipe == 'tamu':
+        query = query.filter((AbsensiPerpustakaan.tipe_pengunjung == 'tamu') | (AbsensiPerpustakaan.siswa_id.is_(None)))
+    elif tipe == 'anggota':
+        query = query.filter((AbsensiPerpustakaan.tipe_pengunjung == 'anggota') & (AbsensiPerpustakaan.siswa_id.isnot(None)))
         
     query = query.order_by(AbsensiPerpustakaan.waktu.desc())
 
@@ -74,6 +80,231 @@ def get_rekap_perpus():
 
     rekap = query.all()
     return jsonify([r.to_dict() for r in rekap])
+
+
+@rekap_bp.route('/api/rekap/perpus/statistik', methods=['GET'])
+@token_required
+@role_required(['piket', 'admin', 'perpus'])
+def get_statistik_perpus():
+    """
+    Statistik komprehensif kehadiran perpustakaan (Anggota Sekolah & Tamu Sekolah)
+    untuk Administrator, Guru Piket, dan Petugas/Akun Perpustakaan.
+    Mendukung mode bulanan ('bulan') dan tahunan ('tahun').
+    """
+    now_dt = now_wib()
+    mode = str(request.args.get('mode') or 'bulan').strip().lower()
+    if mode not in ('bulan', 'tahun'):
+        mode = 'bulan'
+
+    try:
+        tahun = int(request.args.get('tahun') or now_dt.year)
+    except Exception:
+        tahun = now_dt.year
+
+    try:
+        bulan = int(request.args.get('bulan') or now_dt.month)
+        if bulan < 1 or bulan > 12:
+            bulan = now_dt.month
+    except Exception:
+        bulan = now_dt.month
+
+    nama_bulan_id = [
+        "", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+        "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+    ]
+    bulan_singkat = [
+        "", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+        "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
+    ]
+
+    start_dt, end_dt = get_date_range(tahun, bulan if mode == 'bulan' else None)
+
+    rows = (
+        db.session.query(
+            AbsensiPerpustakaan.id,
+            AbsensiPerpustakaan.siswa_id,
+            AbsensiPerpustakaan.tipe_pengunjung,
+            AbsensiPerpustakaan.kelas,
+            AbsensiPerpustakaan.status_instansi,
+            AbsensiPerpustakaan.keperluan,
+            AbsensiPerpustakaan.waktu,
+            Siswa.kelas.label('siswa_kelas'),
+        )
+        .outerjoin(Siswa, AbsensiPerpustakaan.siswa_id == Siswa.id)
+        .filter(AbsensiPerpustakaan.waktu >= start_dt, AbsensiPerpustakaan.waktu <= end_dt)
+        .all()
+    )
+
+    total_kunjungan = len(rows)
+    total_anggota = 0
+    total_tamu = 0
+    unique_siswa_ids = set()
+    active_dates = set()
+
+    # Inisialisasi bucket tren
+    tren_buckets = {}
+    if mode == 'bulan':
+        days_in_month = calendar.monthrange(tahun, bulan)[1]
+        for day in range(1, days_in_month + 1):
+            key = f"{tahun:04d}-{bulan:02d}-{day:02d}"
+            tren_buckets[key] = {
+                "key": key,
+                "label": f"{day:02d}",
+                "full_label": f"{day} {bulan_singkat[bulan]} {tahun}",
+                "anggota": 0,
+                "tamu": 0,
+                "total": 0,
+            }
+    else:
+        for m in range(1, 13):
+            key = f"{tahun:04d}-{m:02d}"
+            tren_buckets[key] = {
+                "key": key,
+                "label": bulan_singkat[m],
+                "full_label": f"{nama_bulan_id[m]} {tahun}",
+                "anggota": 0,
+                "tamu": 0,
+                "total": 0,
+            }
+
+    # Distribusi jam kunjungan operasional perpustakaan (07:00 - 15:00 WIB)
+    jam_buckets = {h: {"jam": f"{h:02d}:00", "anggota": 0, "tamu": 0, "jumlah": 0} for h in range(7, 16)}
+
+    kelas_counts = {}
+    keperluan_counts = {}
+    instansi_counts = {}
+
+    for row in rows:
+        is_tamu = (row.tipe_pengunjung or 'anggota') == 'tamu' or row.siswa_id is None
+        dt_val = row.waktu
+        if dt_val:
+            active_dates.add(dt_val.strftime("%Y-%m-%d"))
+            t_key = dt_val.strftime("%Y-%m-%d") if mode == 'bulan' else dt_val.strftime("%Y-%m")
+            if t_key in tren_buckets:
+                tren_buckets[t_key]["total"] += 1
+                if is_tamu:
+                    tren_buckets[t_key]["tamu"] += 1
+                else:
+                    tren_buckets[t_key]["anggota"] += 1
+
+            h_bucket = min(max(dt_val.hour, 7), 15)
+            jam_buckets[h_bucket]["jumlah"] += 1
+            if is_tamu:
+                jam_buckets[h_bucket]["tamu"] += 1
+            else:
+                jam_buckets[h_bucket]["anggota"] += 1
+
+        if is_tamu:
+            total_tamu += 1
+            raw_inst = (row.status_instansi or "Tamu Sekolah").strip()
+            # Kelompokkan berdasarkan kategori utama sebelum tanda " — " agar ringkas namun informatif
+            inst_label = raw_inst.split(" — ")[0].strip() or "Tamu Sekolah"
+            instansi_counts[inst_label] = instansi_counts.get(inst_label, 0) + 1
+        else:
+            total_anggota += 1
+            if row.siswa_id is not None:
+                unique_siswa_ids.add(row.siswa_id)
+            kls_label = (row.kelas or row.siswa_kelas or "Tanpa Kelas").strip()
+            kelas_counts[kls_label] = kelas_counts.get(kls_label, 0) + 1
+
+        kep_raw = (row.keperluan or "Lainnya").strip()
+        kep_label = kep_raw.split(" — ")[0].strip() or "Lainnya"
+        if kep_label not in keperluan_counts:
+            keperluan_counts[kep_label] = {"keperluan": kep_label, "jumlah": 0, "anggota": 0, "tamu": 0}
+        keperluan_counts[kep_label]["jumlah"] += 1
+        if is_tamu:
+            keperluan_counts[kep_label]["tamu"] += 1
+        else:
+            keperluan_counts[kep_label]["anggota"] += 1
+
+    # Statistik hari ini (WIB) agar selalu tampil aktual
+    today_start = datetime.combine(now_dt.date(), time.min)
+    today_end = datetime.combine(now_dt.date(), time.max)
+    today_rows = (
+        db.session.query(AbsensiPerpustakaan.siswa_id, AbsensiPerpustakaan.tipe_pengunjung)
+        .filter(AbsensiPerpustakaan.waktu >= today_start, AbsensiPerpustakaan.waktu <= today_end)
+        .all()
+    )
+    hari_ini_anggota = 0
+    hari_ini_tamu = 0
+    for sid, tipe_p in today_rows:
+        if (tipe_p or 'anggota') == 'tamu' or sid is None:
+            hari_ini_tamu += 1
+        else:
+            hari_ini_anggota += 1
+    hari_ini_total = hari_ini_anggota + hari_ini_tamu
+
+    hari_aktif = len(active_dates)
+    rata_rata_harian = round(total_kunjungan / hari_aktif, 1) if hari_aktif > 0 else 0.0
+    persen_anggota = round((total_anggota / total_kunjungan) * 100, 1) if total_kunjungan > 0 else 0.0
+    persen_tamu = round((total_tamu / total_kunjungan) * 100, 1) if total_kunjungan > 0 else 0.0
+
+    kelas_teraktif = [
+        {
+            "kelas": kls,
+            "jumlah": cnt,
+            "persen": round((cnt / total_anggota) * 100, 1) if total_anggota > 0 else 0.0,
+        }
+        for kls, cnt in sorted(kelas_counts.items(), key=lambda x: (-x[1], x[0]))[:8]
+    ]
+
+    keperluan_terbanyak = [
+        {
+            **item,
+            "persen": round((item["jumlah"] / total_kunjungan) * 100, 1) if total_kunjungan > 0 else 0.0,
+        }
+        for item in sorted(keperluan_counts.values(), key=lambda x: (-x["jumlah"], x["keperluan"]))[:8]
+    ]
+
+    instansi_tamu = [
+        {
+            "instansi": inst,
+            "jumlah": cnt,
+            "persen": round((cnt / total_tamu) * 100, 1) if total_tamu > 0 else 0.0,
+        }
+        for inst, cnt in sorted(instansi_counts.items(), key=lambda x: (-x[1], x[0]))[:6]
+    ]
+
+    # Tahun tersedia untuk filter (termasuk 3 tahun terakhir)
+    years_set = {now_dt.year, now_dt.year - 1, now_dt.year - 2, tahun}
+    try:
+        db_years = db.session.query(extract('year', AbsensiPerpustakaan.waktu)).distinct().all()
+        for (y,) in db_years:
+            if y:
+                years_set.add(int(y))
+    except Exception:
+        pass
+
+    periode_label = f"{nama_bulan_id[bulan]} {tahun}" if mode == 'bulan' else f"Tahun {tahun}"
+
+    return jsonify({
+        "success": True,
+        "periode": {
+            "mode": mode,
+            "bulan": bulan,
+            "tahun": tahun,
+            "label": periode_label,
+        },
+        "ringkasan": {
+            "total_kunjungan": total_kunjungan,
+            "total_anggota": total_anggota,
+            "total_tamu": total_tamu,
+            "persen_anggota": persen_anggota,
+            "persen_tamu": persen_tamu,
+            "pengunjung_unik_anggota": len(unique_siswa_ids),
+            "hari_aktif": hari_aktif,
+            "rata_rata_harian": rata_rata_harian,
+            "hari_ini_total": hari_ini_total,
+            "hari_ini_anggota": hari_ini_anggota,
+            "hari_ini_tamu": hari_ini_tamu,
+        },
+        "tren": list(tren_buckets.values()),
+        "jam_sibuk": list(jam_buckets.values()),
+        "kelas_teraktif": kelas_teraktif,
+        "keperluan_terbanyak": keperluan_terbanyak,
+        "instansi_tamu": instansi_tamu,
+        "available_years": sorted(list(years_set), reverse=True),
+    }), 200
 
 
 @rekap_bp.route('/api/rekap/siswa_periode', methods=['GET'])
@@ -185,7 +416,7 @@ def get_rekap_siswa_periode():
     total_perpus = 0
     for sid, count_val in perpus_agg_results:
         total_perpus += count_val
-        if sid in siswa_map:
+        if sid is not None and sid in siswa_map:
             siswa_map[sid]["kunjungan_perpus"] += count_val
 
     # 4. Hitung Hari Sekolah Efektif untuk Mengkalkulasi Alpa Otomatis (Batch In-Memory Optimizer)
@@ -337,11 +568,47 @@ def get_admin_summary():
     """
     today = date.today()
     try:
-        # 1. Data Siswa
+        # 1. Data Siswa (proyeksi ringan id & kelas agar cepat & bisa dikelompokkan per tingkat)
         total_siswa = Siswa.query.count()
-        siswa_aktif = Siswa.query.filter((Siswa.status == 'Aktif') | (Siswa.status == None)).count()
-        siswa_alumni = Siswa.query.filter(Siswa.status == 'Alumni').count()
-        siswa_biometrik = Siswa.query.filter(Siswa.face_encoding.isnot(None), Siswa.face_encoding != '').count()
+        active_siswa_rows = db.session.query(Siswa.id, Siswa.kelas).filter(
+            ((Siswa.status == 'Aktif') | (Siswa.status == None)),
+            ((Siswa.is_deleted == False) | (Siswa.is_deleted == None))
+        ).all()
+        siswa_aktif = len(active_siswa_rows)
+        siswa_alumni = Siswa.query.filter(
+            Siswa.status == 'Alumni',
+            ((Siswa.is_deleted == False) | (Siswa.is_deleted == None))
+        ).count()
+        siswa_biometrik = Siswa.query.filter(
+            Siswa.face_encoding.isnot(None),
+            Siswa.face_encoding != '',
+            ((Siswa.status == 'Aktif') | (Siswa.status == None)),
+            ((Siswa.is_deleted == False) | (Siswa.is_deleted == None))
+        ).count()
+
+        def _extract_tingkat(kelas_str):
+            k = (kelas_str or '').strip().upper()
+            if k.startswith('XII'):
+                return 'XII'
+            if k.startswith('XI'):
+                return 'XI'
+            if k.startswith('X'):
+                return 'X'
+            return None
+
+        siswa_tingkat_map = {}
+        tingkat_stats = {
+            'X':   {'tingkat': 'Kelas X',   'kode': 'X',   'rombel_set': set(), 'total': 0, 'tepat': 0, 'telat': 0, 'izin': 0, 'alpa': 0, 'belum': 0},
+            'XI':  {'tingkat': 'Kelas XI',  'kode': 'XI',  'rombel_set': set(), 'total': 0, 'tepat': 0, 'telat': 0, 'izin': 0, 'alpa': 0, 'belum': 0},
+            'XII': {'tingkat': 'Kelas XII', 'kode': 'XII', 'rombel_set': set(), 'total': 0, 'tepat': 0, 'telat': 0, 'izin': 0, 'alpa': 0, 'belum': 0},
+        }
+        for sid, kls in active_siswa_rows:
+            tk = _extract_tingkat(kls)
+            if tk:
+                siswa_tingkat_map[sid] = tk
+                tingkat_stats[tk]['total'] += 1
+                if kls:
+                    tingkat_stats[tk]['rombel_set'].add(kls.strip())
 
         # 2. Kehadiran Hari Ini (Sargable Date Range)
         start_of_today = datetime.combine(today, time.min)
@@ -358,6 +625,41 @@ def get_admin_summary():
         alpa = sum(1 for p in presensi_today if p.status == 'Alpa')
         total_hadir_today = tepat_waktu + terlambat
         belum_absen = max(0, siswa_aktif - (tepat_waktu + terlambat + sakit + izin + alpa))
+
+        # Sebaran kehadiran per tingkat (X, XI, XII)
+        seen_per_student = set()
+        for p in presensi_today:
+            if p.siswa_id in seen_per_student:
+                continue
+            tk = siswa_tingkat_map.get(p.siswa_id) or _extract_tingkat(p.kelas)
+            if not tk or tk not in tingkat_stats:
+                continue
+            seen_per_student.add(p.siswa_id)
+            st = p.status or ''
+            if 'Tepat Waktu' in st or 'Dispensasi' in st:
+                tingkat_stats[tk]['tepat'] += 1
+            elif 'Terlambat' in st:
+                tingkat_stats[tk]['telat'] += 1
+            elif st in ('Sakit', 'Izin'):
+                tingkat_stats[tk]['izin'] += 1
+            elif st == 'Alpa':
+                tingkat_stats[tk]['alpa'] += 1
+
+        per_tingkat = []
+        for code in ('X', 'XI', 'XII'):
+            ts = tingkat_stats[code]
+            accounted = ts['tepat'] + ts['telat'] + ts['izin'] + ts['alpa']
+            per_tingkat.append({
+                'tingkat': ts['tingkat'],
+                'kode': ts['kode'],
+                'rombel': len(ts['rombel_set']),
+                'total': ts['total'],
+                'tepat': ts['tepat'],
+                'telat': ts['telat'],
+                'izin': ts['izin'],
+                'alpa': ts['alpa'],
+                'belum': max(0, ts['total'] - accounted),
+            })
 
         persentase_kehadiran = round((total_hadir_today / siswa_aktif * 100), 1) if siswa_aktif > 0 else 0
 
@@ -377,7 +679,17 @@ def get_admin_summary():
         today_end = datetime.combine(today, time.max)
         recent_presensi = AbsensiHarian.query.options(joinedload(AbsensiHarian.siswa))\
             .filter(AbsensiHarian.waktu >= today_start, AbsensiHarian.waktu <= today_end)\
-            .order_by(AbsensiHarian.waktu.desc()).limit(6).all()
+            .order_by(AbsensiHarian.waktu.desc()).limit(12).all()
+
+        cfg_jadwal = PengaturanJadwal.query.first()
+        jadwal_info = {
+            "jam_mulai_masuk": (cfg_jadwal.jam_mulai_masuk[:5] if cfg_jadwal and cfg_jadwal.jam_mulai_masuk else "05:00"),
+            "jam_batas_masuk": (cfg_jadwal.jam_batas_masuk[:5] if cfg_jadwal and cfg_jadwal.jam_batas_masuk else "06:30"),
+            "tahun_ajaran": (cfg_jadwal.tahun_ajaran if cfg_jadwal and cfg_jadwal.tahun_ajaran else "2026/2027"),
+            "semester": (cfg_jadwal.semester if cfg_jadwal and cfg_jadwal.semester else "Ganjil"),
+            "mode_darurat_jaringan": bool(cfg_jadwal.mode_darurat_jaringan) if cfg_jadwal else False,
+            "toleransi_darurat_menit": int(cfg_jadwal.toleransi_darurat_menit) if cfg_jadwal and cfg_jadwal.toleransi_darurat_menit else 15,
+        }
 
         return jsonify({
             "success": True,
@@ -398,11 +710,13 @@ def get_admin_summary():
                 "persentase_kehadiran": persentase_kehadiran,
                 "izin_menunggu": izin_menunggu,
                 "pelanggaran_bulan_ini": pelanggaran_bulan_ini,
+                "per_tingkat": per_tingkat,
+                "jadwal": jadwal_info,
                 "recent_presensi": [r.to_dict() for r in recent_presensi]
             }
         })
     except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 def execute_daily_alpa_generation():

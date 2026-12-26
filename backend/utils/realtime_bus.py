@@ -16,6 +16,8 @@ _modules_timestamp = {
     "pjj": _start_time,
     "libur": _start_time,
     "staf": _start_time,
+    "pkl": _start_time,
+    "kelas": _start_time,
 }
 
 

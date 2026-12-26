@@ -79,10 +79,23 @@ def cek_siswa_pjj():
     - siswa_id: ID siswa
     - kelas: Nama kelas siswa
     """
+    current_user = getattr(request, 'current_user', {})
+    user_role = str(current_user.get('role', '')).lower()
+    user_id = current_user.get('user_id')
+
     siswa_id = request.args.get('siswa_id')
     kelas_str = request.args.get('kelas', '')
 
-    if siswa_id and not kelas_str:
+    # Anti-IDOR: Siswa hanya diizinkan memeriksa status PJJ akunnya sendiri
+    if user_role == 'siswa':
+        if siswa_id and str(siswa_id) != str(user_id):
+            return jsonify({
+                "success": False,
+                "message": "Akses ditolak: Siswa hanya diperbolehkan memeriksa status PJJ miliknya sendiri."
+            }), 403
+        s = Siswa.query.get(user_id)
+        kelas_str = s.kelas if s else ''
+    elif siswa_id and not kelas_str:
         s = Siswa.query.get(siswa_id)
         if s:
             kelas_str = s.kelas
@@ -108,7 +121,11 @@ def update_pjj_settings():
     current_user = getattr(request, 'current_user', {})
     updater_name = current_user.get('nama') or current_user.get('identifier') or 'Petugas'
 
-    is_active = bool(data.get('is_active', False))
+    raw_active = data.get('is_active', False)
+    if isinstance(raw_active, str):
+        is_active = raw_active.strip().lower() in ('1', 'true', 'yes', 'on')
+    else:
+        is_active = bool(raw_active)
     tipe_lingkup = str(data.get('tipe_lingkup', 'tingkat')).strip().lower()
     if tipe_lingkup not in ['semua', 'tingkat', 'kelas']:
         tipe_lingkup = 'tingkat'

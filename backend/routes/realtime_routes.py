@@ -1,4 +1,5 @@
 from flask import Blueprint, jsonify, request
+from utils.response_utils import api_internal_error
 from utils.realtime_bus import get_realtime_state, notify_data_changed
 from utils.auth_middleware import token_required, role_required
 
@@ -12,12 +13,14 @@ def get_pulse():
     Membaca state in-memory tanpa query SQL database.
     """
     state = get_realtime_state()
-    return jsonify({
+    resp = jsonify({
         "success": True,
         "version": state["version"],
         "timestamp": state["timestamp"],
         "modules": state["modules"]
-    }), 200
+    })
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp, 200
 
 
 @realtime_bp.route('/api/realtime/notify', methods=['POST'])
@@ -37,4 +40,4 @@ def trigger_notify():
             "module": module_name
         }), 200
     except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)

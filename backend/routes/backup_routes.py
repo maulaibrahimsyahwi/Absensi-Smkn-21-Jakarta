@@ -6,6 +6,7 @@ from utils.backup_utils import (
     create_full_archive_backup,
     restore_db_from_backup,
     list_db_backups,
+    purge_expired_alumni_accounts,
     BACKUP_DIR,
     start_auto_backup_scheduler
 )
@@ -77,14 +78,24 @@ def trigger_restore():
 
     # Periksa apakah ada file diunggah langsung melalui form data
     if 'file' in request.files:
+        import uuid
         uploaded_file = request.files['file']
         if uploaded_file.filename:
             safe_fname = os.path.basename(uploaded_file.filename)
-            if not safe_fname.endswith(('.json', '.zip')):
+            ext = os.path.splitext(safe_fname)[1].lower()
+            if ext not in ('.json', '.zip'):
                 return jsonify({"success": False, "message": "Format berkas harus .json atau .zip"}), 400
-            target_path = os.path.join(BACKUP_DIR, f"uploaded_{safe_fname}")
-            uploaded_file.save(target_path)
-            res = restore_db_from_backup(target_path, mode=mode)
+            target_path = os.path.join(BACKUP_DIR, f"tmp_restore_{uuid.uuid4().hex}{ext}")
+            try:
+                uploaded_file.save(target_path)
+                res = restore_db_from_backup(target_path, mode=mode)
+            finally:
+                # Hapus berkas sementara pasca-restore agar tidak menumpuk di BACKUP_DIR (AUD-09)
+                try:
+                    if os.path.exists(target_path):
+                        os.remove(target_path)
+                except Exception:
+                    pass
         else:
             return jsonify({"success": False, "message": "Berkas yang diunggah tidak memiliki nama valid."}), 400
     else:
@@ -289,7 +300,7 @@ def run_storage_cleanup():
     if prune_orphans:
         try:
             import time
-            from models import Siswa, User, IzinPiket, PengajuanIzin, PelanggaranSiswa
+            from models import Siswa, User, IzinPiket, PengajuanIzin, PelanggaranSiswa, AbsensiPerpustakaan, PenempatanPKL
             from utils.file_storage import SURAT_DIR, SIGNATURES_DIR, AVATARS_DIR
             from utils.crypto_utils import decrypt_field
 
@@ -322,6 +333,14 @@ def run_storage_cleanup():
                 for val in ps:
                     _register_ref(val)
 
+            for ap in AbsensiPerpustakaan.query.with_entities(AbsensiPerpustakaan.tanda_tangan_tamu).all():
+                for val in ap:
+                    _register_ref(val)
+
+            for pp in PenempatanPKL.query.with_entities(PenempatanPKL.surat_penerimaan).all():
+                for val in pp:
+                    _register_ref(val)
+
             # Scan direktori fisik uploads untuk mencari file yang tidak terikat (orphan)
             now_epoch = time.time()
             for d in [SURAT_DIR, SIGNATURES_DIR, AVATARS_DIR]:
@@ -347,6 +366,17 @@ def run_storage_cleanup():
                 cleaned_actions.append("Penyimpanan fisik lampiran bersih (tidak ada berkas orphan)")
         except Exception as e_orph:
             cleaned_actions.append(f"Pembersihan berkas orphan dilewati ({str(e_orph)})")
+
+    # 2b. Pembersihan akun alumni yang melewati masa retensi 3 bulan (90 hari)
+    purged_alumni_count = 0
+    try:
+        purged_alumni_count = purge_expired_alumni_accounts()
+        if purged_alumni_count > 0:
+            cleaned_actions.append(
+                f"Menghapus {purged_alumni_count} akun alumni yang melewati retensi 3 bulan (90 hari)"
+            )
+    except Exception as e_alu:
+        cleaned_actions.append(f"Pembersihan akun alumni dilewati ({str(e_alu)})")
 
     # 3. PostgreSQL VACUUM ANALYZE
     if vacuum_db:
@@ -376,6 +406,7 @@ def run_storage_cleanup():
         "message": "Pembersihan storage & rotasi cache berhasil dijalankan!",
         "pruned_audit_logs": deleted_audit,
         "deleted_orphans_count": deleted_orphans_count,
+        "purged_alumni_count": purged_alumni_count,
         "reclaimed_bytes": reclaimed_bytes,
         "actions_taken": cleaned_actions
     })

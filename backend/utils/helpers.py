@@ -88,6 +88,8 @@ def calculate_distance_meters(lat1, lon1, lat2, lon2):
         lat1, lon1, lat2, lon2 = float(lat1), float(lon1), float(lat2), float(lon2)
     except (TypeError, ValueError):
         return None
+    if not all(math.isfinite(v) for v in (lat1, lon1, lat2, lon2)):
+        return None
     R = 6371000  # Radius bumi dalam meter
     phi1 = math.radians(lat1)
     phi2 = math.radians(lat2)
@@ -95,7 +97,7 @@ def calculate_distance_meters(lat1, lon1, lat2, lon2):
     deltaLambda = math.radians(lon2 - lon1)
     a = (math.sin(deltaPhi / 2) ** 2 +
          math.cos(phi1) * math.cos(phi2) * (math.sin(deltaLambda / 2) ** 2))
-    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+    c = 2 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
     return round(R * c)
 
 
@@ -135,13 +137,23 @@ def is_point_in_polygon(lat, lon, polygon):
     return inside
 
 
-def verify_anti_fake_gps(siswa_id, latitude, longitude, accuracy, is_mock=False, gps_samples=None, now_dt=None, is_kiosk=False):
+# ==============================================================================
+# KONFIGURASI VERIFIKASI ANTI-FAKE GPS (ROBUST WI-FI / INDOOR SAFE)
+# ==============================================================================
+GPS_MIN_ACCURACY_M = 0.5          # di bawah ini mustahil secara fisik (indikasi emulator)
+GPS_MAX_ACCURACY_M = 120          # di atas ini sinyal terlalu lemah
+GPS_COARSE_ACCURACY_M = 15.0      # >= 15m dianggap fix jaringan/Wi-Fi: zero-drift & shared-pin tidak berlaku
+GPS_ZERO_DRIFT_MIN_SAMPLES = 3    # minimal sampel burst untuk mendeteksi drift sintetis (sebelumnya hanya membandingkan sampel pertama dan terakhir)
+GPS_SHARED_PIN_MIN_STUDENTS = 2   # minimal 2 siswa lain di titik identik untuk menghindari birthday paradox
+
+
+def verify_anti_fake_gps(siswa_id, latitude, longitude, accuracy, is_mock=False, gps_samples=None, now_dt=None, is_kiosk=False, max_accuracy_m=GPS_MAX_ACCURACY_M):
     """
     Validasi berlapis Anti-Fake GPS & Mock Location di sisi server:
     1. Flag eksplisit & batas fisik akurasi sensor
-    2. Entropi multi-sampel (Zero-Drift & Linear Joystick Detection)
-    3. Deteksi Shared Pin-Drop lintas siswa (2+ siswa di titik koordinat identik <0.1m)
-    4. Deteksi Titik Pusat Presisi 0 Meter (pin buatan)
+    2. Titik pusat presisi 0 meter (pin buatan)
+    3. Zero-drift multi-sampel (hanya fix presisi acc < 15m)
+    4. Shared Pin lintas siswa (hanya fix presisi acc < 15m, minimal GPS_SHARED_PIN_MIN_STUDENTS siswa lain)
     """
     if is_mock:
         return False, "Terdeteksi penggunaan fitur lokasi palsu (Mock Location)."
@@ -153,45 +165,59 @@ def verify_anti_fake_gps(siswa_id, latitude, longitude, accuracy, is_mock=False,
     except (TypeError, ValueError):
         return False, "Format koordinat lokasi GPS tidak valid."
 
-    # 1. Validasi batas fisik akurasi GPS smartphone di lingkungan gedung sekolah
+    if not (math.isfinite(lat) and math.isfinite(lon)) or not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return False, "Koordinat lokasi GPS di luar jangkauan geografis yang sah."
+
+    if acc is not None and not math.isfinite(acc):
+        return False, "Nilai akurasi GPS tidak valid (NaN/Infinity)."
+
+    # 1. Batas fisik akurasi sensor
     if acc is not None:
-        if acc <= 0 or acc < 1.8:
+        if acc <= 0 or acc < GPS_MIN_ACCURACY_M:
             return False, f"Akurasi GPS ({acc}m) tidak wajar (indikasi emulator/Fake GPS)."
-        if acc > 120:
+        if max_accuracy_m is not None and acc > max_accuracy_m:
             return False, f"Sinyal GPS terlalu lemah/tidak akurat (±{int(acc)}m). Pindah ke area terbuka dekat gerbang."
 
-    # 2. Tolak koordinat yang menempel persis di titik pusat konfigurasi sekolah (<0.5 meter)
+    # Tanpa nilai akurasi, perlakukan sebagai fix presisi (konservatif)
+    is_precise = acc is None or acc < GPS_COARSE_ACCURACY_M
+
+    # 2. Koordinat menempel persis di titik pusat konfigurasi sekolah (<0.5 meter)
     dist_center = calculate_distance_meters(lat, lon, SEKOLAH_LATITUDE, SEKOLAH_LONGITUDE)
     if dist_center is not None and dist_center < 0.5 and abs(lat - SEKOLAH_LATITUDE) < 1e-6:
         return False, "Koordinat identik dengan titik tengah peta konfigurasi (indikasi pin Fake GPS)."
 
-    # 3. Analisis deret sampel (Multi-Sample Zero-Drift Check) jika dikirim oleh klien
-    if isinstance(gps_samples, list) and len(gps_samples) >= 2:
-        s0, s1 = gps_samples[0], gps_samples[-1]
+    # 3. Zero-drift: sensor GNSS asli selalu memiliki micro-jitter; semua sampel identik mutlak = sintetis.
+    #    Fix jaringan Wi-Fi/indoor memang statis, sehingga dilewati jika acc >= 15m.
+    if is_precise and isinstance(gps_samples, list) and len(gps_samples) >= GPS_ZERO_DRIFT_MIN_SAMPLES:
         try:
-            d_lat = abs(float(s1.get("latitude", 0)) - float(s0.get("latitude", 0)))
-            d_lon = abs(float(s1.get("longitude", 0)) - float(s0.get("longitude", 0)))
-            d_acc = abs(float(s1.get("accuracy", 0)) - float(s0.get("accuracy", 0)))
-            # Sensor GPS perangkat keras asli memiliki thermal/atmospheric jitter; 0.0000000 mutlak adalah sintetis
-            if d_lat == 0.0 and d_lon == 0.0 and d_acc == 0.0:
+            signatures = {
+                (float(s.get("latitude", 0)), float(s.get("longitude", 0)), float(s.get("accuracy", 0)))
+                for s in gps_samples
+            }
+            if len(signatures) == 1:
                 return False, "Sinyal sensor GPS membeku secara sintetis (Zero-Drift Mock Location)."
         except Exception:
             pass
 
-    # 4. Deteksi Shared Spoof Pin: Cek apakah ada siswa lain dalam 15 menit terakhir
-    # yang mengirim koordinat identik persis hingga 6 desimal (~0.11 meter)
-    # (Catatan: dilewati untuk mode kiosk sekolah di mana banyak siswa scan di perangkat yang sama)
-    if not is_kiosk and siswa_id:
+    # 4. Shared spoof pin: koordinat identik (+-1e-6 derajat, ~0.11 m) dengan >= N siswa lain dalam 15 menit.
+    #    Dilewati untuk mode kiosk sekolah dan fix jaringan Wi-Fi bersama.
+    if is_precise and not is_kiosk and siswa_id:
         now = now_dt or now_wib()
         recent_window = now - timedelta(minutes=15)
-        identical_pin = AbsensiHarian.query.filter(
-            AbsensiHarian.siswa_id != siswa_id,
-            AbsensiHarian.waktu >= recent_window,
-            AbsensiHarian.latitude.between(lat - 1e-6, lat + 1e-6),
-            AbsensiHarian.longitude.between(lon - 1e-6, lon + 1e-6)
-        ).first()
-        if identical_pin:
-            return False, "Titik koordinat GPS terdeteksi identik persis dengan perangkat lain (indikasi koordinat Fake GPS bersama)."
+        rows = (
+            AbsensiHarian.query.filter(
+                AbsensiHarian.siswa_id != siswa_id,
+                AbsensiHarian.waktu >= recent_window,
+                AbsensiHarian.latitude.between(lat - 1e-6, lat + 1e-6),
+                AbsensiHarian.longitude.between(lon - 1e-6, lon + 1e-6),
+            )
+            .with_entities(AbsensiHarian.siswa_id)
+            .distinct()
+            .limit(GPS_SHARED_PIN_MIN_STUDENTS)
+            .all()
+        )
+        if len(rows) >= GPS_SHARED_PIN_MIN_STUDENTS:
+            return False, "Titik koordinat GPS terdeteksi identik persis dengan beberapa perangkat lain (indikasi koordinat Fake GPS bersama)."
 
     return True, "Valid"
 
@@ -564,9 +590,7 @@ def is_kelas_pjj(kelas_str, dt=None):
 
 
 # ==============================================================================
-# CACHE BIOMETRIK WAJAH SISWA TERDEKRIPSI (TTL 30 Menit)
-# Dilindungi Double-Checked Locking untuk mencegah Cache Stampede saat Rush Hour
-# Menyimpan array float32 terdekripsi per-siswa agar bebas dari dekripsi Fernet berulang
+# CACHE BIOMETRIK WAJAH SISWA TERDEKRIPSI (TTL 30 Menit)  -- VERSI INKREMENTAL
 # ==============================================================================
 class NormalizedArray(np.ndarray):
     """Subclass NumPy ndarray untuk menandai matriks encoding yang telah dinormalisasi (Unit Norm)."""
@@ -574,90 +598,181 @@ class NormalizedArray(np.ndarray):
 
 _FACE_CACHE_LOCK = threading.Lock()
 _FACE_CACHE = {
-    "encodings": [],
-    "siswa_ids": [],
-    "by_siswa_id": {},  # {siswa_id: {"encodings": list, "med_until": date}}
+    "encodings": [],     # kompatibilitas lama (selalu sinkron dengan pair[0])
+    "siswa_ids": [],     # kompatibilitas lama (selalu sinkron dengan pair[1])
+    "pair": ([], []),    # (matriks ternormalisasi, siswa_ids) -- diganti ATOMIK
+    "by_siswa_id": {},   # {siswa_id: {"encodings": list, "med_until": date}}
+    "twin_groups": {},   # {siswa_id: twin_group_id}
     "last_updated": 0,
-    "ttl": 1800  # 30 menit (mencakup seluruh jam sibuk presensi pagi 06:00-06:30 WIB)
+    "ttl": 1800          # 30 menit (mencakup seluruh jam sibuk presensi pagi 06:00-06:30 WIB)
 }
+
+
+def _face_row_eligible(s):
+    """Aturan yang sama persis dengan filter query rebuild penuh."""
+    return bool(
+        s is not None
+        and s.face_encoding is not None
+        and (getattr(s, 'status', None) in ('Aktif', None))
+        and not getattr(s, 'is_deleted', False)
+    )
+
+
+def _student_face_rows(s):
+    """Daftar vektor (list of list) milik satu siswa dari kolom terenkripsi."""
+    raw = s.get_encoding()
+    if isinstance(raw, list) and len(raw) > 0 and isinstance(raw[0], list):
+        return [list(e) for e in raw]
+    if isinstance(raw, list) and len(raw) > 0:
+        return [list(raw)]
+    return []
+
+
+def _normalize_rows(rows):
+    mat = np.array(rows, dtype=np.float32)
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0
+    return mat / norms
+
+
+def _publish_face_pair(mat, ids):
+    """Ganti matriks + daftar ID sekaligus (satu referensi tuple)."""
+    cached = np.asarray(mat, dtype=np.float32).view(NormalizedArray) if len(ids) else []
+    _FACE_CACHE["pair"] = (cached, ids)
+    _FACE_CACHE["encodings"] = cached
+    _FACE_CACHE["siswa_ids"] = ids
+
 
 def invalidate_face_cache(siswa_id=None):
     """
-    Memaksa reload cache biometrik pada saat ada siswa baru mendaftar atau reset wajah.
-    Jika siswa_id diberikan, hanya invalidasi entri siswa tersebut tanpa mereset 1.000 siswa lain.
+    Perbarui cache biometrik setelah siswa mendaftar / rekam ulang / reset wajah / berubah status.
+    Dengan siswa_id: perbarui inkremental hanya baris siswa itu. Tanpa siswa_id: kosongkan seluruh cache.
     """
     with _FACE_CACHE_LOCK:
-        if siswa_id is not None:
-            try:
-                sid = int(siswa_id)
-                _FACE_CACHE["by_siswa_id"].pop(sid, None)
-            except Exception:
-                pass
-            _FACE_CACHE["last_updated"] = 0
-        else:
+        if siswa_id is None:
             _FACE_CACHE["by_siswa_id"].clear()
+            _FACE_CACHE["twin_groups"] = {}
+            _FACE_CACHE["pair"] = ([], [])
             _FACE_CACHE["encodings"] = []
             _FACE_CACHE["siswa_ids"] = []
             _FACE_CACHE["last_updated"] = 0
+            return
+        try:
+            sid = int(siswa_id)
+        except Exception:
+            return
+
+        _FACE_CACHE["by_siswa_id"].pop(sid, None)
+        mat, ids = _FACE_CACHE["pair"]
+        if len(ids) == 0 or _FACE_CACHE["last_updated"] == 0:
+            _FACE_CACHE["last_updated"] = 0   # cache belum pernah dibangun: biarkan rebuild penuh berikutnya
+            return
+        try:
+            s = Siswa.query.get(sid)
+            eligible = _face_row_eligible(s)
+            rows = _student_face_rows(s) if eligible else []
+
+            keep = [i for i, x in enumerate(ids) if x != sid]
+            base = np.asarray(mat)[keep] if keep else np.zeros((0, np.asarray(mat).shape[1]), dtype=np.float32)
+            new_ids = [ids[i] for i in keep]
+            if rows:
+                base = np.vstack([base, _normalize_rows(rows)])
+                new_ids = new_ids + [sid] * len(rows)
+
+            twin = dict(_FACE_CACHE["twin_groups"])
+            g = getattr(s, 'twin_group_id', None) if eligible else None
+            if g:
+                twin[sid] = g
+            else:
+                twin.pop(sid, None)
+
+            if eligible:
+                _FACE_CACHE["by_siswa_id"][sid] = {"encodings": rows, "med_until": s.medical_exemption_until}
+            _FACE_CACHE["twin_groups"] = twin
+            _publish_face_pair(base, new_ids)
+        except Exception:
+            _FACE_CACHE["last_updated"] = 0   # gagal inkremental: jatuh ke rebuild penuh
+
+
+def _rebuild_face_cache_locked(now):
+    """Bangun ulang seluruh cache. PEMANGGIL HARUS memegang _FACE_CACHE_LOCK."""
+    siswa_list = Siswa.query.filter(
+        Siswa.face_encoding != None,
+        (Siswa.status == 'Aktif') | (Siswa.status == None),
+        (Siswa.is_deleted == False) | (Siswa.is_deleted == None)
+    ).all()
+
+    encodings = []
+    siswa_ids = []
+    by_siswa_id = {}
+    twin_groups = {}
+
+    for s in siswa_list:
+        try:
+            s_encs = _student_face_rows(s)
+            for enc in s_encs:
+                encodings.append(enc)
+                siswa_ids.append(s.id)
+            by_siswa_id[s.id] = {
+                "encodings": s_encs,
+                "med_until": s.medical_exemption_until
+            }
+            g = getattr(s, 'twin_group_id', None)
+            if g:
+                twin_groups[s.id] = g
+        except Exception:
+            continue
+
+    _FACE_CACHE["by_siswa_id"] = by_siswa_id
+    _FACE_CACHE["twin_groups"] = twin_groups
+    _publish_face_pair(_normalize_rows(encodings) if encodings else np.zeros((0, 128), np.float32), siswa_ids)
+    _FACE_CACHE["last_updated"] = now
+
 
 def get_flattened_known_faces():
     """
-    Mengambil dan meratakan seluruh sampel biometrik wajah siswa yang berstatus 'Aktif'
-    menggunakan Double-Checked Locking untuk efisiensi tinggi tanpa race condition.
+    Mengambil dan meratakan seluruh sampel biometrik wajah siswa 'Aktif'. Mengembalikan (matriks, siswa_ids).
+    Saat TTL habis hanya satu thread yang membangun ulang; thread lain memakai data lama (tidak menunggu lock).
     """
     now = _time_mod.time()
-    if len(_FACE_CACHE["encodings"]) > 0 and (now - _FACE_CACHE["last_updated"] < _FACE_CACHE["ttl"]):
-        return _FACE_CACHE["encodings"], _FACE_CACHE["siswa_ids"]
+    pair = _FACE_CACHE["pair"]
+    if len(pair[1]) > 0 and (now - _FACE_CACHE["last_updated"] < _FACE_CACHE["ttl"]):
+        return pair
 
+    if _FACE_CACHE_LOCK.acquire(blocking=False):
+        try:
+            pair = _FACE_CACHE["pair"]
+            if not (len(pair[1]) > 0 and (now - _FACE_CACHE["last_updated"] < _FACE_CACHE["ttl"])):
+                _rebuild_face_cache_locked(now)
+        finally:
+            _FACE_CACHE_LOCK.release()
+        return _FACE_CACHE["pair"]
+
+    # Thread lain sedang membangun ulang: pakai data lama bila ada, kalau cache masih kosong baru menunggu
+    if len(pair[1]) > 0:
+        return pair
     with _FACE_CACHE_LOCK:
-        # Double check di dalam lock
-        if len(_FACE_CACHE["encodings"]) > 0 and (now - _FACE_CACHE["last_updated"] < _FACE_CACHE["ttl"]):
-            return _FACE_CACHE["encodings"], _FACE_CACHE["siswa_ids"]
+        pair = _FACE_CACHE["pair"]
+        if not (len(pair[1]) > 0 and (_time_mod.time() - _FACE_CACHE["last_updated"] < _FACE_CACHE["ttl"])):
+            _rebuild_face_cache_locked(_time_mod.time())
+        return _FACE_CACHE["pair"]
 
-        siswa_list = Siswa.query.filter(
-            Siswa.face_encoding != None,
-            (Siswa.status == 'Aktif') | (Siswa.status == None),
-            (Siswa.is_deleted == False) | (Siswa.is_deleted == None)
-        ).all()
 
-        encodings = []
-        siswa_ids = []
-        by_siswa_id = {}
+def get_twin_groups():
+    """{siswa_id: twin_group_id} untuk siswa aktif yang ditandai kembar (kosong bila kolom belum ada)."""
+    get_flattened_known_faces()
+    return dict(_FACE_CACHE["twin_groups"])
 
-        for s in siswa_list:
-            try:
-                raw = s.get_encoding()
-                s_encs = []
-                if isinstance(raw, list) and len(raw) > 0 and isinstance(raw[0], list):
-                    for enc in raw:
-                        encodings.append(enc)
-                        siswa_ids.append(s.id)
-                        s_encs.append(enc)
-                elif isinstance(raw, list) and len(raw) > 0:
-                    encodings.append(raw)
-                    siswa_ids.append(s.id)
-                    s_encs.append(raw)
 
-                by_siswa_id[s.id] = {
-                    "encodings": s_encs,
-                    "med_until": s.medical_exemption_until
-                }
-            except Exception:
-                continue
-
-        if encodings:
-            known_mat = np.array(encodings, dtype=np.float32)
-            norms = np.linalg.norm(known_mat, axis=1, keepdims=True)
-            norms[norms == 0] = 1.0
-            cached_encodings = (known_mat / norms).view(NormalizedArray)
-        else:
-            cached_encodings = []
-
-        _FACE_CACHE["encodings"] = cached_encodings
-        _FACE_CACHE["siswa_ids"] = siswa_ids
-        _FACE_CACHE["by_siswa_id"] = by_siswa_id
-        _FACE_CACHE["last_updated"] = now
-        return cached_encodings, siswa_ids
+def get_twin_peer_ids(siswa_id):
+    """ID saudara kembar siswa tersebut (list kosong bila bukan anggota grup kembar)."""
+    groups = get_twin_groups()
+    try:
+        sid = int(siswa_id)
+    except Exception:
+        return []
+    g = groups.get(sid)
+    return sorted(o for o, og in groups.items() if g is not None and og == g and o != sid)
 
 
 def get_student_decrypted_encodings(siswa_id):

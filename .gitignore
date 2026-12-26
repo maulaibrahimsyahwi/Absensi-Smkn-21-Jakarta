@@ -18,6 +18,7 @@ frontend/.env.*
 !frontend/.env.example
 backend/.env
 backend/.env.*
+backend/.vapid_dev.json
 !backend/.env.example
 
 # Kunci SSL / Sertifikat / Keamanan

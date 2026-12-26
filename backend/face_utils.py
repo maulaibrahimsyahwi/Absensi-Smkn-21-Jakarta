@@ -67,15 +67,83 @@ MAX_PIXELS_ALLOWED = 2560 * 1920     # ~5 Megapixels (Mencegah Decompression Bom
 MAX_DIM_ALLOWED = 4096
 MAX_DETECT_DIM = 640  # Batas dimensi deteksi YuNet agar waktu inferensi konsisten <15ms
 
+
+def _env_float(name, default):
+    try:
+        return float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return float(default)
+
+
+# ---- Ambang liveness (dapat diubah lewat environment tanpa deploy ulang kode) ----
+# Nilai awal bersifat SEMENTARA: kalibrasi dengan data nyata sekolah (lihat tools/liveness_calibrate.py
+# dan log "liveness event=..."), lalu kunci nilainya.
+LIVENESS_GLARE_MAX = _env_float("LIVENESS_GLARE_MAX", 0.30)      # rasio piksel >=250 pada kulit; asli 0.18
+LIVENESS_SHARP_MIN = _env_float("LIVENESS_SHARP_MIN", 4.0)       # lantai absolut Laplacian var; asli 7.5
+LIVENESS_SHARP_REL = _env_float("LIVENESS_SHARP_REL", 0.45)      # frame buram bila < 45% ketajaman sesi sendiri
+BLINK_THRESHOLD = _env_float("LIVENESS_BLINK_THRESHOLD", 11.5)   # sinkron dengan klien lama (tidak dipakai klien baru)
+BLINK_MAX_CLOSED_TO_OPEN_S = 5.0     # jeda maksimum mata terpejam -> terbuka kembali
+BLINK_MAX_INITIAL_OPEN_AGE_S = 10.0  # mata terbuka awal harus cukup baru saat kedipan mulai
+BLINK_SESSION_IDLE_RESET_S = 15.0    # sesi dianggap baru bila tidak ada frame selama ini
+
+# Alias kompatibilitas mundur
+GLARE_RATIO_THRESHOLD = LIVENESS_GLARE_MAX
+SHARPNESS_THRESHOLD = LIVENESS_SHARP_MIN
+
+# Aturan gamma boost pencahayaan. "frame" = perilaku lama (rata-rata seluruh frame).
+# "face_or_frame" = juga aktif bila wajah (bbox) gelap walau frame terang (backlight).
+# JANGAN diaktifkan sebelum diuji A/B dengan data sendiri: enrolment lama dibuat dengan aturan "frame".
+FACE_LUMA_GATE = os.environ.get("FACE_LUMA_GATE", "frame").strip().lower()
+ILLUM_DARK_THRESHOLD = 55.0
+
+# ---- Pengenalan & disambiguasi (kembar / wajah sangat mirip) ----
+COSINE_THRESHOLD = 0.363                                           # ambang resmi OpenCV SFace
+AMBIGUITY_MARGIN = _env_float("FACE_AMBIGUITY_MARGIN", 0.04)       # selisih skor minimum antar siswa berbeda
+
+# ---- Validasi sampel registrasi ----
+REGISTER_MIN_SAMPLES = int(_env_float("REGISTER_MIN_SAMPLES", 2))          # sampel valid minimum
+REGISTER_CONSISTENCY_MIN = _env_float("REGISTER_CONSISTENCY_MIN", 0.363)   # tiap sampel harus cocok dgn >=1 sampel lain
+REGISTER_MIN_FACE_RATIO = _env_float("REGISTER_MIN_FACE_RATIO", 0.15)      # lebar wajah / lebar gambar
+REGISTER_MIN_DET_SCORE = _env_float("REGISTER_MIN_DET_SCORE", 0.70)
+REGISTER_MAX_ABS_LOG_YAW = _env_float("REGISTER_MAX_ABS_LOG_YAW", 0.50)    # ~ menoleh > 30-35 derajat
+REGISTER_MIN_LUMA_SPREAD = _env_float("REGISTER_MIN_LUMA_SPREAD", 12.0)    # variasi cahaya antar sampel (peringatan)
+
 # Adaptive Histogram Equalization untuk normalisasi pencahayaan wajah remang-remang/backlight
 _clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
 _GAMMA_BASE = np.arange(256, dtype=np.float32) / 255.0
 
-def preprocess_illumination(img):
+def _face_mean_gray(img, face):
+    """Rata-rata kecerahan (grayscale) di dalam bbox wajah, atau None bila bbox tidak valid."""
+    try:
+        h, w = img.shape[:2]
+        x1 = max(0, int(face[0])); y1 = max(0, int(face[1]))
+        x2 = min(w, int(face[0] + face[2])); y2 = min(h, int(face[1] + face[3]))
+        if x2 - x1 < 8 or y2 - y1 < 8:
+            return None
+        return float(np.mean(cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)))
+    except Exception:
+        return None
+
+
+def _use_illumination_fix(img, face=None):
+    """
+    Aturan tunggal "perlu koreksi cahaya?" untuk enrolment DAN verifikasi (harus selalu sama di keduanya).
+    Mode default "frame" identik dengan perilaku lama.
+    """
+    if float(np.mean(img)) < ILLUM_DARK_THRESHOLD:
+        return True
+    if FACE_LUMA_GATE == "face_or_frame" and face is not None:
+        fl = _face_mean_gray(img, face)
+        return fl is not None and fl < ILLUM_DARK_THRESHOLD
+    return False
+
+
+def preprocess_illumination(img, face=None):
     """
     Normalisasi pencahayaan adaptif (Adaptive CLAHE + Low-Light Gamma Boost).
     Menyeimbangkan pencahayaan pada kondisi pagi hari remang-remang (05:00-06:00 WIB),
     backlight (silau dari belakang), serta memitigasi bayangan tajam pada wajah (<10ms).
+    `face` (opsional, x,y,w,h,...) dipakai hanya bila FACE_LUMA_GATE="face_or_frame".
     """
     if img is None or img.size == 0:
         return img
@@ -83,10 +151,15 @@ def preprocess_illumination(img):
         lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
         l, a, b = cv2.split(lab)
         mean_l = float(np.mean(l))
+        ref_l = mean_l
+        if FACE_LUMA_GATE == "face_or_frame" and face is not None:
+            fl = _face_mean_gray(img, face)
+            if fl is not None:
+                ref_l = min(mean_l, fl)
         
-        # Jika cahaya sangat minim (mean luminance < 55), terapkan gamma boost
-        if mean_l < 55.0:
-            gamma = max(0.65, min(0.9, (mean_l / 55.0) ** 0.5))
+        # Jika cahaya sangat minim (luminance < 55), terapkan gamma boost
+        if ref_l < ILLUM_DARK_THRESHOLD:
+            gamma = max(0.65, min(0.9, (ref_l / ILLUM_DARK_THRESHOLD) ** 0.5))
             table = (_GAMMA_BASE ** gamma * 255.0).astype(np.uint8)
             l = cv2.LUT(l, table)
             
@@ -143,30 +216,61 @@ def decode_base64_image(base64_string):
         if len(img_data) < 16:
             return None
 
-        # Cek Decompression Bomb via Header Bytes:
+        # Cek Magic Bytes & Decompression Bomb via Header Bytes sebelum cv2.imdecode (AUD-13):
+        # Hanya izinkan PNG, JPEG, atau WebP agar format lain (TIFF/BMP) tidak memicu alokasi piksel besar
+        is_png = img_data.startswith(b'\x89PNG\r\n\x1a\n') and len(img_data) >= 24
+        is_jpeg = img_data.startswith(b'\xff\xd8')
+        is_webp = img_data.startswith(b'RIFF') and len(img_data) >= 30 and img_data[8:12] == b'WEBP'
+        if not (is_png or is_jpeg or is_webp):
+            return None
+
         # 1. Deteksi PNG: Signature 8 bytes (\x89PNG\r\n\x1a\n) diikuti IHDR chunk
-        if img_data.startswith(b'\x89PNG\r\n\x1a\n') and len(img_data) >= 24:
+        if is_png:
             w, h = struct.unpack('>II', img_data[16:24])
-            if w > MAX_DIM_ALLOWED or h > MAX_DIM_ALLOWED or (w * h) > MAX_PIXELS_ALLOWED:
+            if w <= 0 or h <= 0 or w > MAX_DIM_ALLOWED or h > MAX_DIM_ALLOWED or (w * h) > MAX_PIXELS_ALLOWED:
                 return None
         # 2. Deteksi JPEG: Signature \xff\xd8, periksa frame marker SOF0 (\xff\xc0) atau SOF2 (\xff\xc2)
-        elif img_data.startswith(b'\xff\xd8'):
+        elif is_jpeg:
             idx = 2
             data_len = len(img_data)
+            found_sof = False
             while idx + 9 < data_len:
                 if img_data[idx] != 0xFF:
                     break
                 marker = img_data[idx + 1]
                 if marker in (0xC0, 0xC1, 0xC2):
                     h, w = struct.unpack('>HH', img_data[idx + 5:idx + 9])
-                    if w > MAX_DIM_ALLOWED or h > MAX_DIM_ALLOWED or (w * h) > MAX_PIXELS_ALLOWED:
+                    if w <= 0 or h <= 0 or w > MAX_DIM_ALLOWED or h > MAX_DIM_ALLOWED or (w * h) > MAX_PIXELS_ALLOWED:
                         return None
+                    found_sof = True
                     break
                 elif marker in (0xD9, 0xDA):
                     break
                 else:
                     segment_len = struct.unpack('>H', img_data[idx + 2:idx + 4])[0]
+                    if segment_len < 2:
+                        return None
                     idx += 2 + segment_len
+            if not found_sof:
+                return None
+        # 3. Deteksi WebP: Periksa chunk VP8 / VP8L / VP8X
+        elif is_webp:
+            chunk_type = img_data[12:16]
+            w = h = 0
+            if chunk_type == b'VP8X' and len(img_data) >= 30:
+                w = 1 + int.from_bytes(img_data[24:27], 'little')
+                h = 1 + int.from_bytes(img_data[27:30], 'little')
+            elif chunk_type == b'VP8 ' and len(img_data) >= 30:
+                w = struct.unpack('<H', img_data[26:28])[0] & 0x3FFF
+                h = struct.unpack('<H', img_data[28:30])[0] & 0x3FFF
+            elif chunk_type == b'VP8L' and len(img_data) >= 25:
+                bits = struct.unpack('<I', img_data[21:25])[0]
+                w = (bits & 0x3FFF) + 1
+                h = ((bits >> 14) & 0x3FFF) + 1
+            else:
+                return None
+            if w <= 0 or h <= 0 or w > MAX_DIM_ALLOWED or h > MAX_DIM_ALLOWED or (w * h) > MAX_PIXELS_ALLOWED:
+                return None
 
         nparr = np.frombuffer(img_data, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
@@ -221,7 +325,7 @@ def get_face_encoding(base64_image):
             best_face = faces[best_idx]
 
         # Penjajaran wajah (align & crop) berdasarkan 5 landmark wajah (mata, hidung, mulut)
-        crop_source = preprocess_illumination(img) if float(np.mean(img)) < 55.0 else img
+        crop_source = preprocess_illumination(img, best_face) if _use_illumination_fix(img, best_face) else img
         aligned_face = recognizer.alignCrop(crop_source, best_face)
         # Ekstraksi representasi biometrik 128-dimensi
         feature = recognizer.feature(aligned_face)
@@ -234,11 +338,163 @@ def get_face_encoding(base64_image):
         return None
 
 
-def verify_face(base64_image, known_encodings_list, siswa_ids):
+def get_face_encoding_ex(base64_image):
+    """
+    Seperti get_face_encoding (embedding IDENTIK), tetapi juga mengembalikan metadata kualitas untuk validasi
+    registrasi: {"encoding": [...128 float], "meta": {luma, face_w_ratio, det_score, yaw_ratio, n_significant_faces}}.
+    Mengembalikan None bila tidak ada wajah.
+    """
+    img = decode_base64_image(base64_image)
+    if img is None:
+        return None
+    detector = get_detector()
+    recognizer = get_recognizer()
+    if detector is None or recognizer is None:
+        return None
+    try:
+        faces = _detect_best_face_fast(img, detector)
+        if faces is None or len(faces) == 0:
+            faces = _detect_best_face_fast(preprocess_illumination(img), detector)
+        if faces is None or len(faces) == 0:
+            return None
+
+        best_face = faces[0]
+        if len(faces) > 1:
+            best_face = faces[np.argmax(faces[:, 14])]
+
+        crop_source = preprocess_illumination(img, best_face) if _use_illumination_fix(img, best_face) else img
+        feature = recognizer.feature(recognizer.alignCrop(crop_source, best_face))
+        if feature is None or len(feature) == 0:
+            return None
+
+        ih, iw = img.shape[:2]
+        areas = faces[:, 2] * faces[:, 3]
+        bi = int(np.argmax(faces[:, 14])) if len(faces) > 1 else 0
+        n_sig = int(np.sum(areas >= 0.35 * float(areas[bi])))
+        re_x, re_y, le_x, le_y, nose_x, nose_y = [float(v) for v in best_face[4:10]]
+        d_r = float(np.hypot(nose_x - re_x, nose_y - re_y))
+        d_l = float(np.hypot(nose_x - le_x, nose_y - le_y))
+        meta = {
+            "luma": _face_mean_gray(img, best_face),
+            "face_w_ratio": float(best_face[2]) / float(max(1, iw)),
+            "det_score": float(best_face[14]),
+            "yaw_ratio": round(d_r / max(1.0, d_l), 3),
+            "n_significant_faces": n_sig,
+        }
+        return {"encoding": feature[0].tolist(), "meta": meta}
+    except Exception as e:
+        print("Error get_face_encoding_ex:", e)
+        return None
+
+
+def validate_enrollment_samples(samples, min_samples=None, consistency_min=None):
+    """
+    Validasi sampel registrasi. `samples`: list dict {"encoding", "meta", "label"} (label = nomor foto, mulai 1).
+    Mengembalikan {"ok", "keep": [indeks], "errors": [...], "warnings": [...], "dropped": [(label, alasan)]}.
+    Aturan: kualitas per sampel (1 wajah, cukup besar, jelas, tidak terlalu menoleh); tiap sampel harus cocok
+    (>= ambang verifikasi) dengan minimal satu sampel lain, kalau tidak dibuang (sampel tidak konsisten merusak
+    pencocokan); minimal `min_samples` sampel valid; peringatan bila pencahayaan antar sampel seragam.
+    """
+    min_samples = REGISTER_MIN_SAMPLES if min_samples is None else min_samples
+    consistency_min = REGISTER_CONSISTENCY_MIN if consistency_min is None else consistency_min
+    errors, warnings, dropped = [], [], []
+    keep = list(range(len(samples)))
+
+    def lab(i):
+        return samples[i].get("label", i + 1)
+
+    for i in list(keep):
+        m = samples[i].get("meta") or {}
+        reason = None
+        if m.get("n_significant_faces", 1) > 1:
+            reason = "terdeteksi lebih dari satu wajah"
+        elif m.get("face_w_ratio", 1.0) < REGISTER_MIN_FACE_RATIO:
+            reason = "wajah terlalu kecil/jauh dari kamera"
+        elif m.get("det_score", 1.0) < REGISTER_MIN_DET_SCORE:
+            reason = "wajah kurang jelas"
+        else:
+            yr = float(m.get("yaw_ratio", 1.0) or 1.0)
+            if yr > 0 and abs(np.log(yr)) > REGISTER_MAX_ABS_LOG_YAW:
+                reason = "wajah terlalu menoleh ke samping"
+        if reason:
+            keep.remove(i)
+            dropped.append((lab(i), reason))
+
+    while len(keep) >= 2:
+        mat = np.array([samples[i]["encoding"] for i in keep], dtype=np.float32)
+        norms = np.linalg.norm(mat, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+        mat = mat / norms
+        sim = mat @ mat.T
+        np.fill_diagonal(sim, -1.0)
+        best_other = sim.max(axis=1)
+        worst = int(np.argmin(best_other))
+        if float(best_other[worst]) >= consistency_min:
+            break
+        if len(keep) == 2:
+            errors.append(
+                f"Foto {lab(keep[0])} dan {lab(keep[1])} tidak tampak berasal dari wajah yang sama "
+                f"(kemiripan {float(best_other[worst]):.2f}). Ulangi pengambilan foto."
+            )
+            break
+        idx = keep.pop(worst)
+        dropped.append((lab(idx), "tidak konsisten dengan foto-foto lainnya"))
+
+    if not errors and len(keep) < min_samples:
+        detail = "; ".join(f"foto {l}: {r}" for l, r in dropped)
+        errors.append(
+            f"Hanya {len(keep)} foto valid, minimal {min_samples}." + (f" Foto dibuang -> {detail}." if detail else "")
+        )
+
+    if dropped and not errors:
+        warnings.append("Foto dibuang: " + "; ".join(f"foto {l} ({r})" for l, r in dropped) + ".")
+    lumas = [samples[i]["meta"].get("luma") for i in keep if (samples[i].get("meta") or {}).get("luma") is not None]
+    if len(lumas) >= 3 and (max(lumas) - min(lumas)) < REGISTER_MIN_LUMA_SPREAD and not errors:
+        warnings.append("Pencahayaan semua foto hampir sama. Ambil satu foto di tempat lebih terang/redup agar presensi pagi lebih andal.")
+
+    return {"ok": not errors, "keep": keep, "errors": errors, "warnings": warnings, "dropped": dropped}
+
+
+def _twin_peers_in_pool(sid, twin_groups, siswa_ids):
+    """ID saudara kembar `sid` yang SAMA-SAMA punya sampel di pool pencocokan (kosong bila bukan kembar)."""
+    if not twin_groups:
+        return []
+    g = twin_groups.get(sid)
+    if g is None:
+        return []
+    present = set(siswa_ids)
+    return sorted(o for o, og in twin_groups.items() if og == g and o != sid and o in present)
+
+
+def _ambiguous_result(cands, scores, siswa_ids, reason):
+    cand_scores = {}
+    for c in cands:
+        vals = [float(scores[i]) for i in range(len(scores)) if siswa_ids[i] == c]
+        if vals:
+            cand_scores[c] = round(max(vals), 4)
+    if reason == "twin":
+        msg = "Wajah ini mirip dengan saudara kembar yang terdaftar. Masukkan faktor kedua (digit terakhir NIS) untuk memastikan identitas."
+    else:
+        msg = "Wajah terdeteksi memiliki kemiripan tinggi dengan dua siswa berbeda. Posisikan wajah lebih dekat ke kamera."
+    return {
+        "success": False,
+        "ambiguous": True,
+        "ambiguity_reason": reason,
+        "candidates": [c for c in cands if c is not None],
+        "candidate_scores": cand_scores,
+        "message": msg,
+    }
+
+
+def verify_face(base64_image, known_encodings_list, siswa_ids, twin_groups=None):
     """
     Mencocokkan wajah dari kamera secara real-time dengan database biometrik siswa.
     Menggunakan operasi perkalian matriks vektorisasi NumPy (BLAS) berkecepatan tinggi (<1ms)
     dan Centroid Matching untuk stabilitas terhadap variasi penampilan (rambut/hijab).
+
+    `twin_groups` (opsional, {siswa_id: group_id}): bila siswa yang cocok adalah anggota grup kembar dan saudaranya
+    juga ada di pool, hasil SELALU `ambiguous=True` (SFace tidak bisa membedakan kembar identik; wajib faktor kedua).
+    Hasil ambigu: {"success": False, "ambiguous": True, "candidates": [...], "candidate_scores": {...}}.
     """
     img = decode_base64_image(base64_image)
     if img is None:
@@ -252,7 +508,7 @@ def verify_face(base64_image, known_encodings_list, siswa_ids):
             "message": "Model biometrik AI wajah belum siap di server backend"
         }
 
-    if not known_encodings_list or not siswa_ids:
+    if known_encodings_list is None or len(known_encodings_list) == 0 or siswa_ids is None or len(siswa_ids) == 0:
         return {
             "success": False,
             "message": "Belum ada data biometrik wajah siswa yang terdaftar di database."
@@ -285,12 +541,9 @@ def verify_face(base64_image, known_encodings_list, siswa_ids):
         else:
             best_face = faces[0]
 
-        crop_source = preprocess_illumination(img) if float(np.mean(img)) < 55.0 else img
+        crop_source = preprocess_illumination(img, best_face) if _use_illumination_fix(img, best_face) else img
         aligned_face = recognizer.alignCrop(crop_source, best_face)
         unknown_feature = recognizer.feature(aligned_face)
-
-        # Ambang batas Cosine Similarity SFace standar resmi OpenCV: 0.363
-        COSINE_THRESHOLD = 0.363
 
         # Vektorisasi Matriks Cosine Similarity untuk 1:N Super Cepat
         q = unknown_feature.flatten().astype(np.float32)
@@ -325,16 +578,18 @@ def verify_face(base64_image, known_encodings_list, siswa_ids):
             effective_score = best_score
 
         # Hitung margin pemisahan terhadap siswa lain untuk mencegah false positive ambigu
-        other_scores = [float(scores[i]) for i in range(len(scores)) if siswa_ids[i] != best_siswa_id]
-        second_best_score = max(other_scores) if other_scores else -1.0
+        other_idx = [i for i in range(len(scores)) if siswa_ids[i] != best_siswa_id]
+        second_best_score = max(float(scores[i]) for i in other_idx) if other_idx else -1.0
+        second_best_id = siswa_ids[max(other_idx, key=lambda i: scores[i])] if other_idx else None
         margin = effective_score - second_best_score
 
         if effective_score >= COSINE_THRESHOLD:
-            if second_best_score >= COSINE_THRESHOLD and margin < 0.04:
-                return {
-                    "success": False,
-                    "message": "Wajah terdeteksi memiliki kemiripan tinggi dengan dua siswa berbeda. Posisikan wajah lebih dekat ke kamera."
-                }
+            # Kembar identik: anggota grup kembar SELALU butuh faktor kedua (margin skor tidak dapat dipercaya)
+            twin_ids = _twin_peers_in_pool(best_siswa_id, twin_groups, siswa_ids)
+            if twin_ids:
+                return _ambiguous_result([best_siswa_id] + twin_ids, scores, siswa_ids, "twin")
+            if second_best_score >= COSINE_THRESHOLD and margin < AMBIGUITY_MARGIN:
+                return _ambiguous_result([best_siswa_id, second_best_id], scores, siswa_ids, "similar")
 
             # Konversi skor cosine ke persentase akurasi (80% - 99.5%)
             norm_conf = (effective_score - COSINE_THRESHOLD) / (1.0 - COSINE_THRESHOLD)
@@ -345,6 +600,7 @@ def verify_face(base64_image, known_encodings_list, siswa_ids):
                 "siswa_id": best_siswa_id,
                 "confidence": confidence,
                 "score": round(effective_score, 4),
+                "second_best": round(second_best_score, 4) if other_idx else None,
                 "message": f"Wajah terverifikasi cocok ({confidence}%)"
             }
         else:
@@ -386,12 +642,56 @@ def check_face_present(base64_image):
         return False
 
 
-def analyze_liveness(base64_image, baseline_open=None):
+def update_blink_state(state, eye_state, now_t, score=0.0, sharp=None):
+    """
+    Mesin status kedipan server-side untuk satu sesi (OPEN -> CLOSED -> OPEN dalam batas waktu).
+    Memutasi `state` (dict). Mengembalikan:
+      'complete'    siklus kedipan sah selesai (pemanggil menghapus sesi lalu verifikasi identitas)
+      'stale_reset' kedipan lama kedaluwarsa (> 5 dtk), sesi di-arm ulang dari mata terbuka sekarang
+      None          tidak ada kejadian
+    Frame bertipe lain (MOTION_BLUR dsb.) tidak mengubah status kedipan.
+    """
+    if now_t - state.get('last_update', 0) > BLINK_SESSION_IDLE_RESET_S:
+        state.clear()
+    state['last_update'] = now_t
+    state.setdefault('started', now_t)
+    state['frames'] = state.get('frames', 0) + 1
+
+    if eye_state == 'OPEN':
+        if score >= 12.0:
+            curr_b = state.get('baseline_open')
+            state['baseline_open'] = score if curr_b is None else round(0.6 * curr_b + 0.4 * score, 2)
+        # Baseline ketajaman hanya naik/stabil: frame yang jauh lebih buram tidak boleh menurunkan patokan
+        if sharp is not None:
+            sb = state.get('sharp_baseline')
+            if sb is None:
+                state['sharp_baseline'] = float(sharp)
+            elif sharp >= 0.8 * sb:
+                state['sharp_baseline'] = round(0.7 * sb + 0.3 * float(sharp), 2)
+
+        if 'last_closed' in state and 'initial_open' in state:
+            if (state['last_closed'] >= state['initial_open']
+                    and now_t - state['last_closed'] <= BLINK_MAX_CLOSED_TO_OPEN_S):
+                return 'complete'
+            # Kedipan basi: tanpa reset ini sesi macet sampai 15 dtk tanpa frame (deadlock)
+            state.pop('last_closed', None)
+            state['initial_open'] = now_t
+            return 'stale_reset'
+        state['initial_open'] = now_t
+
+    elif eye_state == 'CLOSED':
+        if 'initial_open' in state and (now_t - state['initial_open'] <= BLINK_MAX_INITIAL_OPEN_AGE_S):
+            state['last_closed'] = now_t
+    return None
+
+
+def analyze_liveness(base64_image, baseline_open=None, sharp_baseline=None):
     """
     Analisis Keaktifan Wajah Hidup (Eye Blink Liveness Detection & Anti-Spoofing ISO 30107-3).
     Memeriksa:
-    1. Passive Screen-Spoof Filter: Menolak replay video/foto layar HP (specular glare ratio > 0.18).
-    2. Motion Blur Gate: Menolak kedipan palsu foto digoyang / Warped Print (Laplacian variance < 7.5).
+    1. Passive Screen-Spoof Filter: Menolak replay video/foto layar HP (specular glare ratio > LIVENESS_GLARE_MAX).
+    2. Motion Blur Gate: Menolak kedipan palsu foto digoyang / Warped Print (Laplacian variance di bawah
+       lantai LIVENESS_SHARP_MIN, atau turun tajam dibanding ketajaman sesi sendiri / sharp_baseline).
     3. Eyeglasses Glare Clipping: Menghapus pantulan silau lensa kacamata agar tidak menahan status 'OPEN'.
     4. Adaptive CLAHE & Low-Light Boost: Menormalkan pencahayaan remang-remang (05:00-06:00 WIB).
     5. Geometri 3D & Rasio Yaw 5-Landmark YuNet: Memverifikasi sudut orientasi wajah.
@@ -457,11 +757,12 @@ def analyze_liveness(base64_image, baseline_open=None):
             # 1. Anti-Spoofing: Passive Screen-Spoof / Specular Screen Glare Filter
             glare_pixels = int(np.sum(gray_raw_skin >= 250))
             glare_ratio = float(glare_pixels) / float(gray_raw_skin.size)
-            if glare_ratio > 0.18:
+            if glare_ratio > LIVENESS_GLARE_MAX:
                 return {
                     "face_detected": True,
                     "eye_state": "SPOOF_SCREEN_GLARE",
                     "openness_score": 0.0,
+                    "glare_ratio": round(glare_ratio, 3),
                     "is_spoof": True,
                     "message": "Terdeteksi pantulan layar digital (Screen Spoof). Gunakan wajah asli langsung di depan kamera."
                 }
@@ -473,7 +774,24 @@ def analyze_liveness(base64_image, baseline_open=None):
             face_sharpness = 25.0
             glare_ratio = 0.0
 
-        is_motion_blurred = face_sharpness < 7.5
+        # Ketajaman: lantai absolut + patokan relatif terhadap ketajaman sesi itu sendiri (frame OPEN sebelumnya).
+        # Kulit pipi yang mulus / kamera murah / cahaya redup wajar bernilai rendah sepanjang sesi, sehingga
+        # lantai absolut saja menolak siswa asli; foto digoyang baru terlihat sebagai PENURUNAN mendadak.
+        sharp_floor_hit = face_sharpness < LIVENESS_SHARP_MIN
+        sharp_rel_hit = (
+            sharp_baseline is not None and sharp_baseline > 0 and
+            face_sharpness < LIVENESS_SHARP_REL * float(sharp_baseline)
+        )
+        is_motion_blurred = sharp_floor_hit or sharp_rel_hit
+
+        # Metrik telemetri: ketajaman pada crop wajah tengah (untuk kalibrasi, belum dipakai sebagai gerbang)
+        try:
+            cy1, cy2 = int(fy + fh * 0.15), int(fy + fh * 0.85)
+            cx1, cx2 = int(fx + fw * 0.20), int(fx + fw * 0.80)
+            crop = img[max(0, cy1):min(h, cy2), max(0, cx1):min(w, cx2)]
+            face_sharp_crop = float(cv2.Laplacian(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()) if crop.size else 0.0
+        except Exception:
+            face_sharp_crop = 0.0
 
         # 3. 3D Head Geometry & Yaw Ratio dari 5 Landmark YuNet
         eye_dist = float(np.hypot(le_x - re_x, le_y - re_y))
@@ -507,7 +825,6 @@ def analyze_liveness(base64_image, baseline_open=None):
         avg_score = (score_re + score_le) / 2.0
 
         # Sinkronisasi Ambang Batas Kedipan (Frontend & Backend)
-        BLINK_THRESHOLD = 11.5
         is_closed_abs = avg_score < BLINK_THRESHOLD
         is_closed_rel = (
             baseline_open is not None and
@@ -532,6 +849,8 @@ def analyze_liveness(base64_image, baseline_open=None):
             "yaw_ratio": yaw_ratio,
             "eye_distance": round(eye_dist, 1),
             "face_sharpness": round(face_sharpness, 1),
+            "face_sharpness_crop": round(face_sharp_crop, 1),
+            "glare_ratio": round(glare_ratio, 3),
             "is_spoof": False
         }
     except Exception as e:

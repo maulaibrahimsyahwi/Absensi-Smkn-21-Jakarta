@@ -1,15 +1,180 @@
 from flask import Blueprint, request, jsonify, current_app
+from utils.response_utils import api_internal_error
 import secrets
 from werkzeug.security import generate_password_hash, check_password_hash
-from models import db, User, Siswa, AbsensiHarian, AbsensiPerpustakaan, PengajuanIzin, IzinPiket, PengaturanJadwal
+from models import db, User, Siswa, AbsensiHarian, AbsensiPerpustakaan, PengajuanIzin, IzinPiket, PengaturanJadwal, AuditLog
 from utils.totp_utils import generate_totp_secret, verify_totp, get_totp_uri, get_qr_url
 from utils.auth_middleware import generate_token, token_required, role_required, decode_token, invalidate_account_cache
 from collections import defaultdict
 from datetime import datetime, timedelta, date
 import time as time_module
-from utils.helpers import get_holiday_status, now_wib
+import ipaddress
+import json
+import urllib.request
+from config import SEKOLAH_LATITUDE, SEKOLAH_LONGITUDE
+from utils.helpers import get_holiday_status, now_wib, calculate_distance_meters
+from utils.realtime_bus import notify_data_changed
 
 auth_bp = Blueprint('auth', __name__)
+
+_REVERSE_GEO_CACHE = {}
+_IP_GEO_CACHE = {}
+
+
+def _resolve_login_location(raw_lat, raw_lon, client_ip: str):
+    """
+    Menentukan koordinat (latitude, longitude) dan nama lokasi ringkas untuk Riwayat Login.
+    Prioritas:
+    1. Koordinat GPS / Wi-Fi langsung dari browser perangkat (presisi tinggi + tautan Google Maps akurat).
+    2. Fallback GeoIP publik bila IP bukan localhost/LAN dan browser belum mengirim koordinat.
+    """
+    lat_val = None
+    lon_val = None
+    if raw_lat is not None and raw_lon is not None and raw_lat != "" and raw_lon != "":
+        try:
+            _lat = float(raw_lat)
+            _lon = float(raw_lon)
+            if -90.0 <= _lat <= 90.0 and -180.0 <= _lon <= 180.0:
+                lat_val = _lat
+                lon_val = _lon
+        except (ValueError, TypeError):
+            lat_val = None
+            lon_val = None
+
+    is_testing = False
+    try:
+        is_testing = bool(current_app and current_app.config.get("TESTING"))
+    except Exception:
+        is_testing = False
+
+    # 1. Jalur Koordinat Presisi Perangkat
+    if lat_val is not None and lon_val is not None:
+        try:
+            dist = calculate_distance_meters(lat_val, lon_val, SEKOLAH_LATITUDE, SEKOLAH_LONGITUDE)
+            if dist is not None and dist <= 350:
+                return lat_val, lon_val, "Area SMKN 21 Jakarta, Kemayoran"
+        except Exception:
+            pass
+
+        cache_key = (round(lat_val, 3), round(lon_val, 3))
+        if cache_key in _REVERSE_GEO_CACHE:
+            return lat_val, lon_val, _REVERSE_GEO_CACHE[cache_key]
+
+        fallback_label = f"Titik Koordinat ({lat_val:.4f}, {lon_val:.4f})"
+        if is_testing:
+            return lat_val, lon_val, fallback_label
+
+        try:
+            url = (
+                f"https://nominatim.openstreetmap.org/reverse?format=jsonv2"
+                f"&lat={lat_val:.6f}&lon={lon_val:.6f}&zoom=14&accept-language=id"
+            )
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "SistemPresensiSMKN21Jakarta/1.0"},
+            )
+            with urllib.request.urlopen(req, timeout=1.6) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            addr = payload.get("address") or {}
+            area = (
+                addr.get("suburb")
+                or addr.get("city_district")
+                or addr.get("village")
+                or addr.get("town")
+                or addr.get("municipality")
+            )
+            city = (
+                addr.get("city")
+                or addr.get("county")
+                or addr.get("state_district")
+                or addr.get("state")
+            )
+            parts = [p for p in (area, city) if p]
+            if parts:
+                label = ", ".join(dict.fromkeys(parts))[:160]
+            elif payload.get("name"):
+                label = str(payload["name"])[:160]
+            else:
+                label = fallback_label
+            if len(_REVERSE_GEO_CACHE) > 300:
+                _REVERSE_GEO_CACHE.clear()
+            _REVERSE_GEO_CACHE[cache_key] = label
+            return lat_val, lon_val, label
+        except Exception:
+            return lat_val, lon_val, fallback_label
+
+    # 2. Fallback Estimasi IP Publik (bila bukan IP lokal / LAN)
+    if client_ip and not is_testing:
+        try:
+            ip_obj = ipaddress.ip_address(client_ip.strip())
+            is_public = not (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_reserved
+                or ip_obj.is_unspecified
+                or ip_obj.is_link_local
+            )
+            if is_public:
+                if client_ip in _IP_GEO_CACHE:
+                    return _IP_GEO_CACHE[client_ip]
+                req = urllib.request.Request(
+                    f"https://ipwho.is/{client_ip}",
+                    headers={"User-Agent": "SistemPresensiSMKN21Jakarta/1.0"},
+                )
+                with urllib.request.urlopen(req, timeout=1.4) as resp:
+                    info = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                if info.get("success") and info.get("latitude") is not None and info.get("longitude") is not None:
+                    ip_lat = float(info["latitude"])
+                    ip_lon = float(info["longitude"])
+                    loc_parts = [p for p in (info.get("city"), info.get("region")) if p]
+                    loc_str = (", ".join(loc_parts) + " (Estimasi IP)") if loc_parts else "Lokasi IP Publik"
+                    res_tuple = (ip_lat, ip_lon, loc_str[:160])
+                    if len(_IP_GEO_CACHE) > 300:
+                        _IP_GEO_CACHE.clear()
+                    _IP_GEO_CACHE[client_ip] = res_tuple
+                    return res_tuple
+        except Exception:
+            pass
+
+    return None, None, None
+
+
+def _parse_user_agent_summary(ua_raw: str) -> str:
+    """Ringkas header User-Agent menjadi label browser & sistem operasi yang mudah dibaca."""
+    ua = str(ua_raw or "").strip()
+    if not ua:
+        return "Perangkat Tidak Dikenal"
+    ua_l = ua.lower()
+
+    if "edg/" in ua_l or "edge/" in ua_l:
+        browser = "Microsoft Edge"
+    elif "opr/" in ua_l or "opera" in ua_l:
+        browser = "Opera"
+    elif "firefox/" in ua_l:
+        browser = "Firefox"
+    elif "chrome/" in ua_l or "crios/" in ua_l:
+        browser = "Chrome"
+    elif "safari/" in ua_l:
+        browser = "Safari"
+    else:
+        browser = "Browser"
+
+    if "iphone" in ua_l:
+        os_name = "iPhone"
+    elif "ipad" in ua_l:
+        os_name = "iPad"
+    elif "android" in ua_l:
+        os_name = "Android"
+    elif "windows" in ua_l:
+        os_name = "Windows"
+    elif "mac os" in ua_l or "macintosh" in ua_l:
+        os_name = "macOS"
+    elif "linux" in ua_l:
+        os_name = "Linux"
+    else:
+        os_name = "Perangkat"
+
+    return f"{browser} · {os_name}"
 
 from utils.auth_security import (
     check_account_locked as _check_account_locked,
@@ -24,7 +189,7 @@ from utils.passwords import (
     needs_password_change
 )
 from utils.audit_trail import record_audit_log
-from utils.file_storage import save_base64_file, delete_uploaded_file
+from utils.file_storage import save_base64_file, delete_uploaded_file, generate_signed_file_url
 
 
 @auth_bp.route('/api/auth/login', methods=['POST'])
@@ -56,12 +221,19 @@ def login():
         }), 429
 
     def handle_siswa_login(siswa):
+        # Tolak login jika akun siswa telah dihapus atau berstatus Mutasi
+        if getattr(siswa, 'is_deleted', False) or getattr(siswa, 'status', '') == 'Mutasi':
+            return jsonify({
+                "success": False,
+                "message": "Akun siswa ini telah dinonaktifkan atau dihapus oleh Administrator."
+            }), 403
+
         if getattr(siswa, 'status', 'Aktif') == 'Alumni':
-            # Cek apakah masa tenggang akun alumni telah lewat 1 tahun (365 hari)
+            # Cek apakah masa tenggang akun alumni telah lewat 3 bulan (90 hari)
             if siswa.is_alumni_expired():
                 return jsonify({
-                    "success": False, 
-                    "message": f"Masa aktif akun alumni Anda ({siswa.nama}) telah berakhir (> 1 tahun sejak kelulusan). Akun telah diarsipkan oleh SMKN 21 Jakarta."
+                    "success": False,
+                    "message": f"Masa aktif akun alumni Anda ({siswa.nama}) telah berakhir (> 3 bulan sejak kelulusan). Akun telah dihapus dari akses aktif oleh SMKN 21 Jakarta."
                 }), 403
 
         # Validasi password siswa dengan auto-migrasi hash
@@ -90,6 +262,19 @@ def login():
                     "requires_2fa": True,
                     "message": "Kode 2FA Authenticator salah atau telah kedaluwarsa. Silakan periksa kembali aplikasi Authenticator Anda."
                 }), 401
+            # Klaim step TOTP secara atomik SEBELUM panggilan jaringan geolokasi (anti-TOCTOU replay / AUD-10)
+            claimed_totp = db.session.query(Siswa).filter(
+                Siswa.id == siswa.id,
+                (Siswa.last_totp_step == None) | (Siswa.last_totp_step < matched_step)
+            ).update({"last_totp_step": matched_step}, synchronize_session=False)
+            if claimed_totp != 1:
+                db.session.rollback()
+                return jsonify({
+                    "success": False,
+                    "requires_2fa": True,
+                    "message": "Kode 2FA ini sudah digunakan. Tunggu kode 6 digit berikutnya pada aplikasi Authenticator."
+                }), 401
+            db.session.commit()
             siswa.last_totp_step = matched_step
 
         _clear_attempts(username, ip_address=client_ip)
@@ -102,20 +287,48 @@ def login():
         new_session = secrets.token_hex(16)
         siswa.active_session_token = new_session
 
+        lat_val, lon_val, lokasi_label = _resolve_login_location(
+            data.get('latitude'), data.get('longitude'), client_ip
+        )
+        ua_summary = _parse_user_agent_summary(request.headers.get('User-Agent', ''))
+
         if old_session:
             record_audit_log(
                 user_id=siswa.id,
                 role='siswa',
+                user_name=f"{siswa.nama} ({siswa.nis})",
                 action='SESSION_OVERRIDDEN',
-                details=f"Sesi login siswa {siswa.nama} ({siswa.nis}) di perangkat sebelumnya telah dihentikan karena login baru dari IP {client_ip}",
-                ip_address=client_ip
+                target_type='AuthSession',
+                target_id=device_id or None,
+                details=f"Sesi perangkat sebelumnya dihentikan karena login baru melalui {ua_summary} (IP {client_ip})",
+                ip_address=client_ip,
+                latitude=lat_val,
+                longitude=lon_val,
+                lokasi=lokasi_label,
+                auto_commit=False
             )
+
+        record_audit_log(
+            user_id=siswa.id,
+            role='siswa',
+            user_name=f"{siswa.nama} ({siswa.nis})",
+            action='LOGIN_SUCCESS',
+            target_type='AuthSession',
+            target_id=device_id or None,
+            details=ua_summary,
+            ip_address=client_ip,
+            latitude=lat_val,
+            longitude=lon_val,
+            lokasi=lokasi_label,
+            auto_commit=False
+        )
 
         # Force Change Password: Wajib ganti password jika masih default (NIS atau password None)
         must_change_pass = bool(getattr(siswa, 'must_change_password', False)) or (not siswa.password)
         if verify_and_upgrade_password(siswa, siswa.nis, is_siswa=True):
             must_change_pass = True
 
+        siswa.must_change_password = must_change_pass
         db.session.commit()
         invalidate_account_cache('siswa', siswa.id)
 
@@ -140,7 +353,7 @@ def login():
                 "status": siswa.status or "Aktif",
                 "tanggal_lulus": siswa.tanggal_lulus.strftime("%Y-%m-%d %H:%M:%S") if siswa.tanggal_lulus else None,
                 "has_signature": bool(siswa.tanda_tangan),
-                "foto_profil": siswa.foto_profil,
+                "foto_profil": generate_signed_file_url(siswa.foto_profil) if siswa.foto_profil else None,
                 "two_factor_enabled": bool(siswa.two_factor_enabled),
                 "must_change_password": must_change_pass,
                 "terdaftar": bool(siswa.face_encoding),
@@ -148,7 +361,8 @@ def login():
                 "medical_exemption_alasan": siswa.medical_exemption_alasan,
                 "is_medical_exempt": bool(siswa.medical_exemption_until and siswa.medical_exemption_until >= date.today()),
                 "privacy_consent_at": siswa.privacy_consent_at.strftime("%Y-%m-%d %H:%M:%S") if siswa.privacy_consent_at else None,
-                "has_privacy_consent": bool(siswa.privacy_consent_at)
+                "has_privacy_consent": bool(siswa.privacy_consent_at),
+                "is_ketua_kelas": bool(getattr(siswa, 'is_ketua_kelas', False))
             }
         })
 
@@ -181,6 +395,19 @@ def login():
                     "requires_2fa": True,
                     "message": "Kode 2FA Authenticator salah atau telah kedaluwarsa. Silakan periksa kembali aplikasi Authenticator Anda."
                 }), 401
+            # Klaim step TOTP secara atomik SEBELUM panggilan jaringan geolokasi (anti-TOCTOU replay / AUD-10)
+            claimed_totp = db.session.query(User).filter(
+                User.id == user.id,
+                (User.last_totp_step == None) | (User.last_totp_step < matched_step)
+            ).update({"last_totp_step": matched_step}, synchronize_session=False)
+            if claimed_totp != 1:
+                db.session.rollback()
+                return jsonify({
+                    "success": False,
+                    "requires_2fa": True,
+                    "message": "Kode 2FA ini sudah digunakan. Tunggu kode 6 digit berikutnya pada aplikasi Authenticator."
+                }), 401
+            db.session.commit()
             user.last_totp_step = matched_step
 
         _clear_attempts(username, ip_address=client_ip)
@@ -195,6 +422,9 @@ def login():
                     "success": False,
                     "message": "Identitas perangkat (Device ID) diperlukan untuk akun perpustakaan."
                 }), 400
+            # Jika sesi sebelumnya sudah logout (active_session_token kosong), lepaskan sisa kunci perangkat lama
+            if not user.active_session_token:
+                user.active_device_id = None
             if user.active_device_id and user.active_device_id != device_id:
                 return jsonify({
                     "status": "error",
@@ -211,18 +441,46 @@ def login():
         new_session = secrets.token_hex(16)
         user.active_session_token = new_session
         user.last_login_device = device_id or f"ip_{client_ip}"
+        ua_summary = _parse_user_agent_summary(request.headers.get('User-Agent', ''))
+        lat_val, lon_val, lokasi_label = _resolve_login_location(
+            data.get('latitude'), data.get('longitude'), client_ip
+        )
 
         if old_session:
             record_audit_log(
                 user_id=user.id,
                 role=user.role,
+                user_name=f"{user.nama} ({user.username})",
                 action='SESSION_OVERRIDDEN',
-                details=f"Sesi login staf {user.nama} ({user.username}) di perangkat sebelumnya telah dihentikan karena login baru dari IP {client_ip} / Perangkat {user.last_login_device}",
-                ip_address=client_ip
+                target_type='AuthSession',
+                target_id=user.last_login_device,
+                details=f"Sesi perangkat sebelumnya dihentikan karena login baru melalui {ua_summary} (IP {client_ip})",
+                ip_address=client_ip,
+                latitude=lat_val,
+                longitude=lon_val,
+                lokasi=lokasi_label,
+                auto_commit=False
             )
+
+        record_audit_log(
+            user_id=user.id,
+            role=user.role,
+            user_name=f"{user.nama} ({user.username})",
+            action='LOGIN_SUCCESS',
+            target_type='AuthSession',
+            target_id=user.last_login_device,
+            details=ua_summary,
+            ip_address=client_ip,
+            latitude=lat_val,
+            longitude=lon_val,
+            lokasi=lokasi_label,
+            auto_commit=False
+        )
         must_change_pass = bool(getattr(user, 'must_change_password', False))
         db.session.commit()
         invalidate_account_cache(user.role, user.id)
+        if user.role == "perpus":
+            notify_data_changed("piket")
 
         token = generate_token(user_id=user.id, role=user.role, identifier=user.username, session_token=new_session)
 
@@ -241,8 +499,9 @@ def login():
                 "role": user.role,
                 "username": user.username,
                 "nama": user.nama,
+                "jenis_kelamin": getattr(user, 'jenis_kelamin', 'Laki-laki') or 'Laki-laki',
                 "has_signature": bool(user.tanda_tangan),
-                "foto_profil": user.foto_profil,
+                "foto_profil": generate_signed_file_url(user.foto_profil) if user.foto_profil else None,
                 "two_factor_enabled": bool(user.two_factor_enabled),
                 "must_change_password": must_change_pass,
                 "last_login_device": getattr(user, 'last_login_device', None),
@@ -255,34 +514,22 @@ def login():
     if role_requested == 'siswa':
         siswa = Siswa.query.filter_by(nis=username).first()
         if not siswa:
-            user_staf = User.query.filter_by(username=username).first()
-            if user_staf:
-                return jsonify({
-                    "success": False, 
-                    "message": f"Akun '{username}' terdaftar sebagai Guru Piket / Admin / Petugas. Silakan pilih tab 'Guru Piket & Admin' di atas."
-                }), 400
             _record_failed_attempt(username, ip_address=client_ip)
             return jsonify({
                 "success": False, 
-                "message": "Akun siswa dengan NIS tersebut tidak ditemukan."
-            }), 404
+                "message": "NIS atau kata sandi yang Anda masukkan salah."
+            }), 401
         return handle_siswa_login(siswa)
 
     # 2. Jika request dari tab Staf (Guru Piket, Admin & Petugas Perpus)
     elif role_requested in ['staf', 'piket', 'admin', 'perpus']:
         user = User.query.filter_by(username=username).first()
         if not user:
-            siswa = Siswa.query.filter_by(nis=username).first()
-            if siswa:
-                return jsonify({
-                    "success": False, 
-                    "message": f"NIS '{username}' terdaftar sebagai Siswa ({siswa.nama}). Silakan pilih tab 'Siswa' di atas."
-                }), 400
             _record_failed_attempt(username, ip_address=client_ip)
             return jsonify({
                 "success": False, 
-                "message": "Akun Guru Piket / Admin / Petugas Perpus dengan username tersebut tidak ditemukan."
-            }), 404
+                "message": "Username atau kata sandi yang Anda masukkan salah."
+            }), 401
         return handle_user_login(user)
 
     # 3. Fallback tanpa role_requested eksplisit (kompatibilitas API / skrip pengujian)
@@ -300,7 +547,10 @@ def login():
         return handle_siswa_login(siswa)
 
     _record_failed_attempt(username, ip_address=client_ip)
-    return jsonify({"success": False, "message": "Akun tidak ditemukan. Periksa kembali Username atau NIS Anda."}), 404
+    return jsonify({
+        "success": False,
+        "message": "Username/NIS atau kata sandi yang Anda masukkan salah."
+    }), 401
 
 
 @auth_bp.route('/api/auth/verify_session', methods=['GET'])
@@ -311,7 +561,7 @@ def verify_session():
     Diproteksi oleh @token_required yang otomatis memvalidasi keberadaan akun di database.
     """
     user_account = getattr(request, 'current_user_obj', None)
-    if not user_account:
+    if not user_account or getattr(user_account, 'is_deleted', False) or getattr(user_account, 'status', '') == 'Mutasi':
         return jsonify({
             "success": False,
             "error_code": "ACCOUNT_DELETED",
@@ -381,8 +631,11 @@ def save_signature():
                     }), 401
 
             saved_sig = save_base64_file(signature, subfolder='signatures', prefix=f"sig_{role}_{user_id}")
+            if not saved_sig:
+                return jsonify({"success": False, "message": "Berkas tanda tangan digital tidak valid atau terlalu besar."}), 400
             siswa.tanda_tangan = saved_sig
             db.session.commit()
+            invalidate_account_cache('siswa', siswa.id)
             return jsonify({
                 "success": True,
                 "message": f"Tanda tangan digital untuk {siswa.nama} berhasil disimpan.",
@@ -396,8 +649,11 @@ def save_signature():
             if not user:
                 return jsonify({"success": False, "message": "Data petugas tidak ditemukan."}), 404
             saved_sig = save_base64_file(signature, subfolder='signatures', prefix=f"sig_{role}_{user_id}")
+            if not saved_sig:
+                return jsonify({"success": False, "message": "Berkas tanda tangan digital tidak valid atau terlalu besar."}), 400
             user.tanda_tangan = saved_sig
             db.session.commit()
+            invalidate_account_cache(user.role, user.id)
             return jsonify({
                 "success": True,
                 "message": f"Tanda tangan digital untuk {user.nama} berhasil disimpan.",
@@ -406,7 +662,7 @@ def save_signature():
             })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 # ================= PERBARUI NAMA LENGKAP PROFIL =================
@@ -415,7 +671,8 @@ def save_signature():
 @token_required
 def update_profile():
     """
-    Memperbarui nama lengkap pengguna (Siswa, Guru Piket, atau Admin).
+    Memperbarui nama lengkap akun staf (Guru Piket, Perpus, atau Admin).
+    Jenis kelamin hanya dapat diatur oleh Administrator saat pendaftaran/edit akun staf.
     """
     data = request.json or {}
     nama = str(data.get('nama', '')).strip()
@@ -440,14 +697,15 @@ def update_profile():
                 return jsonify({"success": False, "message": "Akun staf tidak ditemukan."}), 404
             user.nama = nama
             db.session.commit()
+            invalidate_account_cache(user.role, user.id)
             return jsonify({
                 "success": True,
                 "message": f"Nama lengkap berhasil diperbarui menjadi {nama}.",
-                "nama": user.nama
+                "nama": user.nama,
             })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 # ================= UPLOAD & HAPUS FOTO PROFIL (AVATAR) =================
@@ -492,6 +750,11 @@ def save_foto_profil():
 
     try:
         saved_avatar = save_base64_file(foto_profil, subfolder='avatars', prefix=f"avatar_{role}_{user_id}")
+        if not saved_avatar:
+            return jsonify({
+                "success": False,
+                "message": "Berkas foto profil tidak valid, rusak, atau dimensinya terlalu besar (gunakan JPG/PNG/WEBP)."
+            }), 400
         if role == 'siswa':
             siswa = Siswa.query.get(user_id)
             if not siswa:
@@ -503,7 +766,7 @@ def save_foto_profil():
             return jsonify({
                 "success": True,
                 "message": f"Foto profil untuk {siswa.nama} berhasil diperbarui!",
-                "foto_profil": saved_avatar
+                "foto_profil": generate_signed_file_url(saved_avatar)
             })
         else:
             user = User.query.get(user_id)
@@ -516,11 +779,11 @@ def save_foto_profil():
             return jsonify({
                 "success": True,
                 "message": f"Foto profil untuk {user.nama} berhasil diperbarui!",
-                "foto_profil": saved_avatar
+                "foto_profil": generate_signed_file_url(saved_avatar)
             })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @auth_bp.route('/api/auth/foto_profil', methods=['DELETE'])
@@ -572,7 +835,7 @@ def delete_foto_profil():
             })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @auth_bp.route('/api/siswa/me/rekap', methods=['GET'])
@@ -695,6 +958,16 @@ def change_password():
     if not new_password:
         return jsonify({"success": False, "message": "Kata sandi baru wajib diisi."}), 400
 
+    client_ip = request.remote_addr or '127.0.0.1'
+    lock_key = f"chg_pw:{role}:{user_id}"
+    is_locked, remaining = _check_account_locked(lock_key, ip_address=client_ip)
+    if is_locked:
+        minutes = max(1, (remaining + 59) // 60)
+        return jsonify({
+            "success": False,
+            "message": f"Terlalu banyak percobaan penggantian kata sandi gagal. Coba lagi dalam {minutes} menit."
+        }), 429
+
     try:
         account = None
         identifier = None
@@ -708,6 +981,7 @@ def change_password():
                 return jsonify({"success": False, "message": err_msg}), 400
 
             if not verify_and_upgrade_password(siswa, old_password, is_siswa=True):
+                _record_failed_attempt(lock_key, ip_address=client_ip)
                 return jsonify({"success": False, "message": "Kata sandi saat ini tidak cocok."}), 400
 
             account = siswa
@@ -722,10 +996,13 @@ def change_password():
                 return jsonify({"success": False, "message": err_msg}), 400
 
             if not verify_and_upgrade_password(user, old_password, is_siswa=False):
+                _record_failed_attempt(lock_key, ip_address=client_ip)
                 return jsonify({"success": False, "message": "Kata sandi saat ini tidak cocok."}), 400
 
             account = user
             identifier = user.username
+
+        _clear_attempts(lock_key, ip_address=client_ip)
 
         account.password = generate_password_hash(new_password, method='scrypt')
         account.must_change_password = False
@@ -752,7 +1029,7 @@ def change_password():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal memperbarui kata sandi: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal memperbarui kata sandi. Silakan coba lagi.")
 
 
 @auth_bp.route('/api/siswa/<int:id>/reset_password', methods=['POST'])
@@ -792,7 +1069,7 @@ def reset_siswa_password(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal mereset kata sandi: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal mereset kata sandi. Silakan coba lagi.")
 
 
 @auth_bp.route('/api/siswa/<int:id>/reset_signature', methods=['POST'])
@@ -827,7 +1104,7 @@ def reset_siswa_signature(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal mereset tanda tangan: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal mereset tanda tangan. Silakan coba lagi.")
 
 
 @auth_bp.route('/api/siswa/<int:id>/reset_2fa', methods=['POST'])
@@ -865,7 +1142,7 @@ def reset_siswa_2fa(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal mereset 2FA: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal mereset 2FA. Silakan coba lagi.")
 
 
 @auth_bp.route('/api/staf/<int:id>/reset_2fa', methods=['POST'])
@@ -903,7 +1180,7 @@ def reset_staf_2fa(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal mereset 2FA: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal mereset 2FA. Silakan coba lagi.")
 
 
 
@@ -1129,6 +1406,207 @@ def disable_2fa():
     })
 
 
+@auth_bp.route('/api/auth/login_history', methods=['GET'])
+@token_required
+def get_login_history():
+    """
+    Mengembalikan riwayat aktivitas login/logout/pergantian sesi milik akun yang sedang aktif.
+    """
+    current_user = getattr(request, 'current_user', {}) or {}
+    user_id = current_user.get('user_id')
+    role = str(current_user.get('role', '')).strip().lower()
+    limit = min(max(request.args.get('limit', 15, type=int), 5), 50)
+
+    logs = (
+        AuditLog.query
+        .filter(
+            AuditLog.user_id == user_id,
+            AuditLog.role == role,
+            AuditLog.action.in_(['LOGIN_SUCCESS', 'SESSION_OVERRIDDEN', 'LOGOUT'])
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+
+    items = []
+    latest_login_entry = None
+    for idx, entry in enumerate(logs):
+        if latest_login_entry is None and entry.action == 'LOGIN_SUCCESS':
+            latest_login_entry = entry
+        has_coords = entry.latitude is not None and entry.longitude is not None
+        maps_url = (
+            f"https://www.google.com/maps?q={entry.latitude:.6f},{entry.longitude:.6f}"
+            if has_coords
+            else None
+        )
+        items.append({
+            "id": entry.id,
+            "action": entry.action,
+            "perangkat": entry.keterangan or "Perangkat Tidak Dikenal",
+            "device_id": entry.target_id,
+            "ip_address": entry.ip_address or "-",
+            "latitude": entry.latitude,
+            "longitude": entry.longitude,
+            "lokasi": entry.lokasi,
+            "maps_url": maps_url,
+            "waktu": entry.created_at.strftime("%Y-%m-%d %H:%M:%S") if entry.created_at else None,
+            "is_latest_login": idx == 0 and entry.action == 'LOGIN_SUCCESS',
+        })
+
+    curr_has_coords = (
+        latest_login_entry is not None
+        and latest_login_entry.latitude is not None
+        and latest_login_entry.longitude is not None
+    )
+    curr_maps_url = (
+        f"https://www.google.com/maps?q={latest_login_entry.latitude:.6f},{latest_login_entry.longitude:.6f}"
+        if curr_has_coords
+        else None
+    )
+
+    return jsonify({
+        "success": True,
+        "data": items,
+        "current_session": {
+            "perangkat": _parse_user_agent_summary(request.headers.get('User-Agent', '')),
+            "ip_address": request.remote_addr or "127.0.0.1",
+            "device_id": (request.headers.get("X-Device-ID") or request.headers.get("x-device-id") or "").strip() or None,
+            "latitude": latest_login_entry.latitude if curr_has_coords else None,
+            "longitude": latest_login_entry.longitude if curr_has_coords else None,
+            "lokasi": latest_login_entry.lokasi if latest_login_entry else None,
+            "maps_url": curr_maps_url,
+        }
+    }), 200
+
+
+@auth_bp.route('/api/auth/login_location', methods=['POST'])
+@token_required
+def update_login_location():
+    """
+    Memperbarui titik koordinat lokasi & tautan Google Maps pada sesi login aktif pengguna
+    (dikirim otomatis di latar belakang setelah login atau saat membuka tab Riwayat Login).
+    """
+    data = request.json or {}
+    current_user = getattr(request, 'current_user', {}) or {}
+    user_id = current_user.get('user_id')
+    role = str(current_user.get('role', '')).strip().lower()
+    client_ip = request.remote_addr or '127.0.0.1'
+
+    lat_val, lon_val, lokasi_label = _resolve_login_location(
+        data.get('latitude'), data.get('longitude'), client_ip
+    )
+    if lat_val is None or lon_val is None:
+        return jsonify({
+            "success": False,
+            "message": "Koordinat lokasi tidak valid atau belum tersedia."
+        }), 400
+
+    try:
+        latest_login = (
+            AuditLog.query
+            .filter(
+                AuditLog.user_id == user_id,
+                AuditLog.role == role,
+                AuditLog.action == 'LOGIN_SUCCESS',
+            )
+            .order_by(AuditLog.created_at.desc())
+            .first()
+        )
+
+        if latest_login:
+            latest_login.latitude = lat_val
+            latest_login.longitude = lon_val
+            latest_login.lokasi = lokasi_label
+            db.session.commit()
+        else:
+            actor_name = str(current_user.get('identifier') or "Pengguna")
+            if role == 'siswa':
+                s = Siswa.query.get(user_id)
+                if s:
+                    actor_name = f"{s.nama} ({s.nis})"
+            else:
+                u = User.query.get(user_id)
+                if u:
+                    actor_name = f"{u.nama} ({u.username})"
+            record_audit_log(
+                user_id=user_id,
+                role=role,
+                user_name=actor_name,
+                action='LOGIN_SUCCESS',
+                target_type='AuthSession',
+                target_id=(request.headers.get("X-Device-ID") or "").strip() or None,
+                details=_parse_user_agent_summary(request.headers.get('User-Agent', '')),
+                ip_address=client_ip,
+                latitude=lat_val,
+                longitude=lon_val,
+                lokasi=lokasi_label,
+                auto_commit=True,
+            )
+
+        maps_url = f"https://www.google.com/maps?q={lat_val:.6f},{lon_val:.6f}"
+        return jsonify({
+            "success": True,
+            "latitude": lat_val,
+            "longitude": lon_val,
+            "lokasi": lokasi_label,
+            "maps_url": maps_url,
+        }), 200
+    except Exception as e:
+        db.session.rollback()
+        return api_internal_error(e, "Gagal memperbarui lokasi login. Silakan coba lagi.")
+
+
+@auth_bp.route('/api/auth/verify_password', methods=['POST'])
+@token_required
+def verify_current_password():
+    """
+    Memverifikasi kata sandi akun yang sedang login (misalnya untuk membuka
+    Pengaturan Akun & Profil pada perangkat kiosk perpustakaan) tanpa memutar
+    session token ataupun mencatat ulang riwayat login.
+    """
+    current_user = getattr(request, 'current_user', {})
+    user_id = current_user.get('user_id')
+    role = current_user.get('role')
+    client_ip = request.remote_addr or '127.0.0.1'
+
+    data = request.json or {}
+    password = str(data.get('password', '')).strip()
+    if not password:
+        return jsonify({"success": False, "message": "Kata sandi wajib diisi."}), 400
+
+    lock_key = f"verify_pw:{role}:{user_id}"
+    is_locked, remaining = _check_account_locked(lock_key, ip_address=client_ip)
+    if is_locked:
+        minutes = max(1, (remaining + 59) // 60)
+        return jsonify({
+            "success": False,
+            "message": f"Terlalu banyak percobaan salah. Silakan coba lagi dalam {minutes} menit."
+        }), 429
+
+    if role == 'siswa':
+        account = Siswa.query.get(user_id)
+        is_siswa_acc = True
+    else:
+        account = User.query.get(user_id)
+        is_siswa_acc = False
+
+    if not account:
+        return jsonify({"success": False, "message": "Akun tidak ditemukan."}), 404
+
+    if not verify_and_upgrade_password(account, password, is_siswa=is_siswa_acc):
+        _record_failed_attempt(lock_key, ip_address=client_ip)
+        return jsonify({"success": False, "message": "Kata sandi tidak sesuai."}), 401
+
+    _clear_attempts(lock_key, ip_address=client_ip)
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+    return jsonify({"success": True, "message": "Kata sandi terverifikasi."}), 200
+
+
 @auth_bp.route('/api/auth/logout', methods=['POST'])
 @token_required
 def logout():
@@ -1138,25 +1616,46 @@ def logout():
     current_user = getattr(request, 'current_user', {})
     user_id = current_user.get('user_id')
     role = current_user.get('role')
+    client_ip = request.remote_addr or '127.0.0.1'
+    ua_summary = _parse_user_agent_summary(request.headers.get('User-Agent', ''))
 
     try:
+        actor_name = "Pengguna"
+        is_perpus_logout = False
         if role == 'siswa':
             siswa = Siswa.query.get(user_id)
             if siswa:
                 siswa.active_session_token = None
+                actor_name = f"{siswa.nama} ({siswa.nis})"
         else:
             user = User.query.get(user_id)
             if user:
                 user.active_session_token = None
+                actor_name = f"{user.nama} ({user.username})"
                 if user.role == "perpus":
                     user.active_device_id = None
+                    is_perpus_logout = True
+
+        record_audit_log(
+            user_id=user_id,
+            role=role,
+            user_name=actor_name,
+            action='LOGOUT',
+            target_type='AuthSession',
+            target_id=(request.headers.get("X-Device-ID") or "").strip() or None,
+            details=ua_summary,
+            ip_address=client_ip,
+            auto_commit=False
+        )
 
         db.session.commit()
         invalidate_account_cache(role, user_id)
+        if is_perpus_logout:
+            notify_data_changed("piket")
         return jsonify({"status": "success", "success": True, "message": "Berhasil keluar dan kunci perangkat dilepas."}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal logout: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal logout. Silakan coba lagi.")
 
 
 

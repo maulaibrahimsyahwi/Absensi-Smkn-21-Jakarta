@@ -1,14 +1,17 @@
 import os
+from utils.response_utils import api_internal_error
 import io
 import re
 import csv
 import uuid
+import zipfile
 import openpyxl
 from datetime import datetime, date, timedelta
 from flask import Blueprint, request, jsonify, send_file, send_from_directory
 from config import BASE_DIR
 from models import db, HariLibur, AuditLog
 from utils.auth_middleware import token_required, role_required
+from utils.file_storage import is_safe_pdf_bytes, MAX_IMAGE_DIMENSION
 from utils.helpers import get_holiday_status, is_school_day
 from utils.national_holidays import get_national_holidays_for_year
 from utils.realtime_bus import notify_data_changed
@@ -177,7 +180,7 @@ def get_hari_libur_list():
         merged_list.sort(key=lambda x: str(x.get("tanggal_mulai", "")))
         return jsonify(merged_list), 200
     except Exception as e:
-        return jsonify({"success": False, "message": f"Gagal mengambil kalender libur: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal mengambil kalender libur. Silakan coba lagi.")
 
 
 @libur_bp.route('/api/hari_libur/status_today', methods=['GET'])
@@ -195,7 +198,7 @@ def check_status_today():
             **status
         }), 200
     except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @libur_bp.route('/api/hari_libur', methods=['POST'])
@@ -259,7 +262,7 @@ def create_hari_libur():
         }), 201
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal menyimpan data libur: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal menyimpan data libur. Silakan coba lagi.")
 
 
 @libur_bp.route('/api/hari_libur/<int:id>', methods=['PUT'])
@@ -328,7 +331,7 @@ def update_hari_libur(id):
         return jsonify({"success": False, "message": "Format tanggal harus YYYY-MM-DD."}), 400
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal memperbarui data: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal memperbarui data. Silakan coba lagi.")
 
 
 @libur_bp.route('/api/hari_libur/<int:id>', methods=['DELETE'])
@@ -351,7 +354,7 @@ def delete_hari_libur(id):
         return jsonify({"success": True, "message": f"Hari libur '{nama}' berhasil dihapus dari sistem."}), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal menghapus data: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal menghapus data. Silakan coba lagi.")
 
 
 @libur_bp.route('/api/hari_libur/quick_override_today', methods=['POST'])
@@ -428,7 +431,7 @@ def quick_override_today():
 
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal mengubah status hari ini: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal mengubah status hari ini. Silakan coba lagi.")
 
 
 ACADEMIC_PRESETS = {
@@ -516,7 +519,7 @@ def sync_national_holidays():
         }), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal menyinkronkan libur nasional: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal menyinkronkan libur nasional. Silakan coba lagi.")
 
 
 @libur_bp.route('/api/hari_libur/sync_academic', methods=['POST'])
@@ -585,7 +588,7 @@ def sync_academic_calendar():
         }), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal menambahkan libur semester: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal menambahkan libur semester. Silakan coba lagi.")
 
 
 @libur_bp.route('/api/hari_libur/quick_se', methods=['POST'])
@@ -701,7 +704,7 @@ def quick_surat_edaran():
         }), 200
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal menerapkan Surat Edaran: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal menerapkan Surat Edaran. Silakan coba lagi.")
 
 
 def count_pdf_pages(filepath):
@@ -766,7 +769,7 @@ def upload_surat_edaran():
     unique_name = f"se_{int(datetime.now().timestamp())}_{uuid.uuid4().hex[:8]}.{ext}"
     filepath = os.path.join(UPLOAD_EDARAN_DIR, unique_name)
 
-    # 2. Sanitasi & Pembersihan 100% Metadata EXIF untuk Gambar (UU PDP No. 27/2022 Pasal 35)
+    # 2. Sanitasi Ketat: Pembersihan EXIF/Polyglot untuk Gambar & Pemindaian Objek Aktif PDF (AUD-09)
     if ext in ['jpg', 'jpeg', 'png', 'webp']:
         try:
             import cv2
@@ -775,22 +778,32 @@ def upload_surat_edaran():
             file.seek(0)
             np_arr = np.frombuffer(img_bytes, np.uint8)
             img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-            if img is None:
+            if img is None or img.size == 0:
                 return jsonify({"success": False, "message": "Gagal membaca konten visual gambar dokumen."}), 400
+            ih, iw = img.shape[:2]
+            if ih > MAX_IMAGE_DIMENSION or iw > MAX_IMAGE_DIMENSION or (ih * iw) > 12_000_000:
+                return jsonify({"success": False, "message": "Dimensi gambar melebihi batas keamanan (maks 4096px)."}), 400
 
             encode_ext = '.jpg' if ext in ['jpg', 'jpeg'] else ('.' + ext)
-            params = [cv2.IMWRITE_JPEG_QUALITY, 85] if ext in ['jpg', 'jpeg'] else []
+            params = [cv2.IMWRITE_JPEG_QUALITY, 85] if ext in ['jpg', 'jpeg'] else (
+                [cv2.IMWRITE_WEBP_QUALITY, 85] if ext == 'webp' else [cv2.IMWRITE_PNG_COMPRESSION, 6]
+            )
             success, enc_buf = cv2.imencode(encode_ext, img, params)
-            if success:
-                with open(filepath, 'wb') as f_out:
-                    f_out.write(enc_buf.tobytes())
-            else:
-                file.save(filepath)
-        except Exception as e_img:
-            print(f"[EXIF STRIP NOTICE] Fallback direct save: {e_img}")
-            file.save(filepath)
+            if not success:
+                return jsonify({"success": False, "message": "Gagal memproses ulang gambar surat edaran."}), 400
+            with open(filepath, 'wb') as f_out:
+                f_out.write(enc_buf.tobytes())
+        except Exception:
+            return jsonify({"success": False, "message": "Berkas gambar surat edaran rusak atau tidak dapat diproses aman."}), 400
     else:
-        file.save(filepath)
+        pdf_bytes = file.read()
+        if not is_safe_pdf_bytes(pdf_bytes):
+            return jsonify({
+                "success": False,
+                "message": "Dokumen PDF ditolak karena tidak valid atau mengandung elemen aktif/script berbahaya."
+            }), 400
+        with open(filepath, 'wb') as f_out:
+            f_out.write(pdf_bytes)
 
     total_pages = 1
     if ext == 'pdf':
@@ -860,13 +873,29 @@ def import_file_libur():
     try:
         if filename.endswith('.xlsx') or filename.endswith('.xls'):
             try:
-                wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
-                ws = wb.active
-                for row in ws.iter_rows(values_only=True):
-                    if any(c is not None and str(c).strip() != '' for c in row):
-                        raw_rows.append([c if c is not None else '' for c in row])
-            except Exception as e_xlsx:
-                return jsonify({"success": False, "message": f"Gagal membaca file Excel (.xlsx): {str(e_xlsx)}"}), 400
+                # Proteksi XLSX Zip Bomb sebelum parsing openpyxl (AUD-09)
+                xlsx_stream = io.BytesIO(file_bytes)
+                if zipfile.is_zipfile(xlsx_stream):
+                    with zipfile.ZipFile(xlsx_stream, 'r') as zf:
+                        infos = zf.infolist()
+                        if len(infos) > 500 or sum(i.file_size for i in infos) > 25 * 1024 * 1024:
+                            return jsonify({
+                                "success": False,
+                                "message": "Berkas Excel ditolak karena ukuran dekompresi melebihi batas aman (25 MB)."
+                            }), 400
+                xlsx_stream.seek(0)
+                wb = openpyxl.load_workbook(xlsx_stream, read_only=True, data_only=True)
+                try:
+                    ws = wb.active
+                    for row_idx, row in enumerate(ws.iter_rows(values_only=True)):
+                        if row_idx >= 5000:
+                            break
+                        if any(c is not None and str(c).strip() != '' for c in row):
+                            raw_rows.append([c if c is not None else '' for c in row])
+                finally:
+                    wb.close()
+            except Exception:
+                return jsonify({"success": False, "message": "Gagal membaca file Excel (.xlsx). Pastikan berkas tidak rusak."}), 400
         else:
             csv_text = None
             for enc in ['utf-8-sig', 'utf-8', 'cp1252', 'latin1']:
@@ -1069,7 +1098,7 @@ def import_file_libur():
 
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal membaca file kalender: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal membaca file kalender. Silakan coba lagi.")
 
 
 @libur_bp.route('/api/hari_libur/template_file', methods=['GET'])
@@ -1117,4 +1146,4 @@ def download_template_libur():
             download_name=f"Template_Impor_Kalender_Libur_SMKN21_{current_year}.xlsx"
         )
     except Exception as e:
-        return jsonify({"success": False, "message": f"Gagal membuat template: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal membuat template. Silakan coba lagi.")

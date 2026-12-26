@@ -1,4 +1,5 @@
 from flask import Blueprint, request, jsonify
+from utils.response_utils import api_internal_error
 from datetime import datetime, time
 from sqlalchemy.exc import IntegrityError
 from models import db, PelanggaranSiswa, Siswa, PengaturanJadwal
@@ -111,11 +112,10 @@ def catat_pelanggaran_terlambat(siswa, waktu, sumber="Presensi Harian", petugas=
     ttd = save_base64_file(tanda_tangan_siswa, subfolder='signatures', prefix=f"sig_terlambat_{siswa.nis}") or ""
 
     waktu_dt = waktu if isinstance(waktu, datetime) else datetime.combine(waktu, datetime.now().time())
-    ket = f"Otomatis tercatat ({sumber})"
     if alasan:
-        ket += f": {alasan}"
+        ket = f"{sumber} — {alasan}"
     else:
-        ket += f" pada pukul {waktu_dt.strftime('%H:%M:%S')} WIB (Batas masuk: 06:30 WIB)"
+        ket = f"{sumber}, masuk pukul {waktu_dt.strftime('%H:%M')} WIB"
 
     try:
         from utils.helpers import get_cached_school_context
@@ -174,7 +174,7 @@ def sync_terlambat_ke_pelanggaran():
                 a.waktu,
                 sumber="Presensi Harian",
                 petugas="Sistem Presensi SMKN 21",
-                alasan=f"Presensi pukul {a.waktu.strftime('%H:%M:%S')} WIB"
+                alasan=f"Masuk pukul {a.waktu.strftime('%H:%M')} WIB"
             )
             if rec:
                 count += 1
@@ -199,7 +199,7 @@ def handle_sync_terlambat():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @pelanggaran_bp.route('/api/pelanggaran/master', methods=['GET'])
@@ -311,13 +311,13 @@ def create_pelanggaran():
             if not matched:
                 return jsonify({"success": False, "message": "Prestasi yang diajukan harus dipilih dari daftar master resmi sekolah."}), 400
             poin = matched['poin_default']
-            nama_penanggung_jawab = "Klaim Mandiri Siswa (Menunggu Verifikasi Guru/Pembina)"
+            nama_penanggung_jawab = "Klaim Mandiri Siswa (Menunggu Verifikasi)"
         else:
             matched = next((m for m in MASTER_PELANGGARAN if m['nama'].strip().lower() == jenis_pelanggaran.strip().lower()), None)
             if not matched:
                 return jsonify({"success": False, "message": "Pelanggaran yang dilaporkan harus dipilih dari daftar master resmi sekolah."}), 400
             poin = matched['poin_default']
-            nama_penanggung_jawab = "Lapor Mandiri Siswa (Menunggu Verifikasi Guru Piket)"
+            nama_penanggung_jawab = "Lapor Mandiri Siswa (Menunggu Verifikasi)"
     else:
         if poin is None:
             if kategori == 'Prestasi':
@@ -329,6 +329,9 @@ def create_pelanggaran():
             poin = int(poin)
         except (ValueError, TypeError):
             return jsonify({"success": False, "message": "Poin tidak valid."}), 400
+
+        if poin <= 0 or poin > 100:
+            return jsonify({"success": False, "message": "Poin harus berada dalam rentang valid antara 1 hingga 100."}), 400
 
         if not nama_penanggung_jawab:
             return jsonify({"success": False, "message": "Nama Guru / Tendik penanggung jawab wajib diisi."}), 400
@@ -360,6 +363,11 @@ def create_pelanggaran():
         curr_sem = cfg.semester if cfg and cfg.semester else "Ganjil"
 
         saved_sig = save_base64_file(tanda_tangan_siswa, subfolder='signatures', prefix=f"sig_pelanggaran_{nis}")
+        if not saved_sig:
+            return jsonify({
+                "success": False,
+                "message": "Format tanda tangan digital siswa tidak valid (wajib citra PNG/JPG/WEBP maksimal 250 KB)."
+            }), 400
         record = PelanggaranSiswa(
             siswa_id=siswa_id,
             nis=nis or "-",
@@ -405,11 +413,11 @@ def create_pelanggaran():
             "success": True,
             "message": msg,
             "status_verifikasi": status_verifikasi,
-            "data": record.to_dict()
+            "data": record.to_dict(include_signature=True)
         }), 201
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal menyimpan catatan: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal menyimpan catatan. Silakan coba lagi.")
 
 
 @pelanggaran_bp.route('/api/pelanggaran/<int:id>/konfirmasi', methods=['POST'])
@@ -422,6 +430,12 @@ def konfirmasi_pelanggaran(id):
     rec = PelanggaranSiswa.query.get(id)
     if not rec:
         return jsonify({"success": False, "message": "Catatan pelanggaran tidak ditemukan."}), 404
+
+    if rec.status_verifikasi != "Menunggu Konfirmasi":
+        return jsonify({
+            "success": False,
+            "message": f"Catatan pelanggaran ini sudah diproses sebelumnya ({rec.status_verifikasi})."
+        }), 400
 
     data = request.json or {}
     raw_aksi = data.get('aksi') or data.get('tindakan')
@@ -480,7 +494,7 @@ def konfirmasi_pelanggaran(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal mengonfirmasi pelanggaran: {str(e)}"}), 500
+        return api_internal_error(e, "Gagal mengonfirmasi pelanggaran. Silakan coba lagi.")
 
 
 @pelanggaran_bp.route('/api/pelanggaran', methods=['GET'])
@@ -670,7 +684,7 @@ def get_pelanggaran_rekap():
             "rekap_siswa": rekap_siswa
         })
     except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @pelanggaran_bp.route('/api/pelanggaran/<int:id>', methods=['DELETE'])
@@ -713,5 +727,5 @@ def delete_pelanggaran(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 

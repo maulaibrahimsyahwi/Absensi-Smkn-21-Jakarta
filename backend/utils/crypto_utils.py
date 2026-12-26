@@ -2,8 +2,11 @@ import os
 import json
 import base64
 import hashlib
+import logging
 from cryptography.fernet import Fernet
 from config import _IS_PROD, SECRET_KEY, JWT_SECRET_KEY
+
+_crypto_logger = logging.getLogger("crypto")
 
 # Inisialisasi Kunci Fernet Primer (32-byte url-safe base64) terpisah dari SECRET_KEY (UU PDP Pasal 35 & BIO-02)
 _raw_key = os.environ.get("DATA_ENCRYPTION_KEY", "").strip()
@@ -11,6 +14,10 @@ if _IS_PROD and (not _raw_key or len(_raw_key) < 32):
     raise RuntimeError(
         "CRITICAL SECURITY ERROR: DATA_ENCRYPTION_KEY (min 32 chars, terpisah dari SECRET_KEY) "
         "wajib disetel di environment produksi untuk perlindungan data spesifik UU PDP!"
+    )
+if _IS_PROD and SECRET_KEY == JWT_SECRET_KEY:
+    _crypto_logger.warning(
+        "SECURITY WARNING: SECRET_KEY dan JWT_SECRET_KEY sebaiknya menggunakan kunci rahasia yang berbeda (AUD-15)."
     )
 
 if not _raw_key:
@@ -22,10 +29,13 @@ else:
 _fernet_key = base64.urlsafe_b64encode(_key_bytes)
 _fernet = Fernet(_fernet_key)
 
-# Inisialisasi Fernet sekunder untuk dekripsi backward-compatibility (kunci turunan lama)
-_legacy_seed = (SECRET_KEY or JWT_SECRET_KEY or "smkn21-default-secret-salt").encode("utf-8")
-_legacy_key_bytes = hashlib.sha256(_legacy_seed).digest()
-_legacy_fernet = Fernet(base64.urlsafe_b64encode(_legacy_key_bytes))
+# Inisialisasi Fernet sekunder opsional untuk dekripsi backward-compatibility data lama (nonaktifkan via DISABLE_LEGACY_FERNET=1)
+_ENABLE_LEGACY_FERNET = os.environ.get("DISABLE_LEGACY_FERNET", "0").strip().lower() not in ("1", "true", "yes")
+_legacy_fernet = None
+if _ENABLE_LEGACY_FERNET and (SECRET_KEY or JWT_SECRET_KEY):
+    _legacy_seed = (SECRET_KEY or JWT_SECRET_KEY).encode("utf-8")
+    _legacy_key_bytes = hashlib.sha256(_legacy_seed).digest()
+    _legacy_fernet = Fernet(base64.urlsafe_b64encode(_legacy_key_bytes))
 
 CIPHER_PREFIX = "enc:v1:"
 
@@ -49,11 +59,14 @@ def decrypt_field(ciphertext: str | None) -> str | None:
         return _fernet.decrypt(raw_token.encode("utf-8")).decode("utf-8")
     except Exception:
         # Fallback ke kunci lama jika ciphertext dienkripsi sebelum pemisahan kunci DATA_ENCRYPTION_KEY
-        try:
-            return _legacy_fernet.decrypt(raw_token.encode("utf-8")).decode("utf-8")
-        except Exception as e:
-            print(f"[CRYPTO ERROR] Gagal mendekripsi data: {e}")
-            return ciphertext
+        if _legacy_fernet is not None:
+            try:
+                return _legacy_fernet.decrypt(raw_token.encode("utf-8")).decode("utf-8")
+            except Exception as e:
+                _crypto_logger.error("Gagal mendekripsi data terenkripsi dengan kunci primer maupun legacy: %s", type(e).__name__)
+                return ciphertext
+        _crypto_logger.error("Gagal mendekripsi data terenkripsi dengan kunci primer.")
+        return ciphertext
 
 def encrypt_json_payload(data: dict) -> str:
     """Mengenkripsi objek Python dictionary ke ciphertext bertanda 'enc:v1:'."""

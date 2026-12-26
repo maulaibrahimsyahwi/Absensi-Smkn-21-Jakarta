@@ -1,6 +1,7 @@
 import os
 import re
 import uuid
+import zlib
 import base64
 from datetime import datetime
 from config import BASE_DIR
@@ -10,24 +11,68 @@ SIGNATURES_DIR = os.path.join(UPLOADS_BASE, 'signatures')
 AVATARS_DIR = os.path.join(UPLOADS_BASE, 'avatars')
 SURAT_DIR = os.path.join(UPLOADS_BASE, 'surat')
 SURAT_EDARAN_DIR = os.path.join(UPLOADS_BASE, 'surat_edaran')
+PKL_LOGBOOK_DIR = os.path.join(UPLOADS_BASE, 'pkl_logbook')
 
-for d in [UPLOADS_BASE, SIGNATURES_DIR, AVATARS_DIR, SURAT_DIR, SURAT_EDARAN_DIR]:
+for d in [UPLOADS_BASE, SIGNATURES_DIR, AVATARS_DIR, SURAT_DIR, SURAT_EDARAN_DIR, PKL_LOGBOOK_DIR]:
     os.makedirs(d, exist_ok=True)
 
 ALLOWED_SUBFOLDERS = {
     'signatures': {'max_bytes': 250 * 1024, 'allow_pdf': False},
     'avatars': {'max_bytes': 600 * 1024, 'allow_pdf': False},
-    'surat': {'max_bytes': 5 * 1024 * 1024, 'allow_pdf': True},
+    'surat': {'max_bytes': 3 * 1024 * 1024, 'allow_pdf': True},
     'surat_edaran': {'max_bytes': 10 * 1024 * 1024, 'allow_pdf': True},
+    'pkl_logbook': {'max_bytes': 2 * 1024 * 1024, 'allow_pdf': False},
 }
 
 # Daftar tag berbahaya pada dokumen PDF (mencegah PDF XSS / Launch Action / Polyglot)
 DANGEROUS_PDF_PATTERNS = re.compile(
-    rb'/(JavaScript|JS|Launch|EmbeddedFiles|RichMedia|XFA|AA|OpenAction)\b',
+    rb'/(JavaScript|JS|Launch|EmbeddedFiles|RichMedia|XFA|AA|OpenAction|GoToR|GoToE|SubmitForm|ImportData)\b',
     re.IGNORECASE
 )
+_PDF_HEX_ESCAPE_RE = re.compile(rb'#([0-9a-fA-F]{2})')
+_PDF_STREAM_RE = re.compile(rb'stream\r?\n(.*?)\r?\nendstream', re.DOTALL)
+MAX_PDF_DECOMPRESSED_SCAN_BYTES = 16 * 1024 * 1024  # Batas scan stream terkompresi (anti zip-bomb PDF)
 
 MAX_IMAGE_DIMENSION = 4096  # Cegah Image Decompression Bomb (Pixel Flood)
+
+
+def _decode_pdf_name_escapes(raw: bytes) -> bytes:
+    """Menormalisasi PDF name hex escape (#XX) sebelum pemindaian kata kunci berbahaya."""
+    return _PDF_HEX_ESCAPE_RE.sub(lambda m: bytes([int(m.group(1), 16)]), raw)
+
+
+def is_safe_pdf_bytes(file_bytes: bytes) -> bool:
+    """
+    Memvalidasi keamanan biner PDF secara mendalam (AUD-09):
+    1. Magic header '%PDF-' dan footer '%%EOF'.
+    2. Pemindaian tag berbahaya setelah normalisasi PDF name hex-escape (#XX).
+    3. Pemindaian isi stream FlateDecode (terbatas 16MB total) untuk mendeteksi objek aktif dalam /ObjStm.
+    """
+    if not file_bytes or not file_bytes.startswith(b'%PDF-') or b'%%EOF' not in file_bytes[-2048:]:
+        return False
+
+    normalized_raw = _decode_pdf_name_escapes(file_bytes)
+    if DANGEROUS_PDF_PATTERNS.search(normalized_raw):
+        return False
+
+    total_decompressed = 0
+    for m in _PDF_STREAM_RE.finditer(file_bytes):
+        chunk = m.group(1)
+        if not chunk or len(chunk) > 8 * 1024 * 1024:
+            continue
+        try:
+            decomp_obj = zlib.decompressobj()
+            decompressed = decomp_obj.decompress(chunk, 4 * 1024 * 1024)
+            total_decompressed += len(decompressed)
+            if total_decompressed > MAX_PDF_DECOMPRESSED_SCAN_BYTES:
+                return False
+            if DANGEROUS_PDF_PATTERNS.search(_decode_pdf_name_escapes(decompressed)):
+                return False
+        except Exception:
+            # Bukan stream FlateDecode (misalnya gambar JPEG mentah dalam PDF)
+            continue
+
+    return True
 
 
 def save_base64_file(base64_str, subfolder='signatures', prefix='file', watermark_text=None):
@@ -84,7 +129,7 @@ def save_base64_file(base64_str, subfolder='signatures', prefix='file', watermar
 
         # 2A. Jika Berkas adalah PDF (Khusus Surat Izin / Surat Dokter / Surat Edaran)
         if is_pdf:
-            if DANGEROUS_PDF_PATTERNS.search(file_bytes):
+            if not is_safe_pdf_bytes(file_bytes):
                 print("[SECURITY ALERT] Dokumen PDF mengandung objek aktif/script berbahaya. Ditolak!")
                 return None
             ext = 'pdf'
@@ -186,3 +231,42 @@ def delete_uploaded_file(relative_url):
         print(f"[FILE_STORAGE ERROR] Gagal menghapus file fisik ({relative_url}): {e}")
 
     return False
+
+
+# ================= SIGNED FILE URL UTILITIES (HMAC-SHA256) =================
+from itsdangerous import URLSafeTimedSerializer, SignatureExpired, BadSignature
+from config import SECRET_KEY
+
+_file_signer = URLSafeTimedSerializer(SECRET_KEY, salt='file-url-access')
+
+def generate_signed_file_url(relative_url: str, max_age: int = 86400) -> str:
+    """
+    Menghasilkan URL berkas statis dengan signature HMAC-SHA256 (default 24 jam).
+    Mencegah pengiriman token JWT penuh di URL query parameter serta melindungi berkas
+    dari akses langsung tanpa otentikasi/otorisasi yang sah.
+    """
+    if not relative_url or not isinstance(relative_url, str):
+        return ""
+    if not relative_url.startswith('/static/uploads/'):
+        return relative_url
+
+    clean_path = relative_url.split('?')[0]
+    norm_path_lower = os.path.normpath(clean_path).replace('\\', '/').lower()
+    sig = _file_signer.dumps(norm_path_lower)
+    return f"{clean_path}?sig={sig}"
+
+
+def verify_signed_file_url(path: str, sig: str, max_age: int = 86400) -> bool:
+    """
+    Memverifikasi keabsahan signature URL berkas statis terhadap path dan batas waktu.
+    """
+    if not path or not sig:
+        return False
+    clean_path = path.split('?')[0]
+    norm_path_lower = os.path.normpath(clean_path).replace('\\', '/').lower()
+    try:
+        signed_path = _file_signer.loads(sig, max_age=max_age)
+        return signed_path == norm_path_lower
+    except (SignatureExpired, BadSignature, Exception):
+        return False
+

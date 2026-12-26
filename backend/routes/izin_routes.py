@@ -1,8 +1,9 @@
 import os
+from utils.response_utils import api_internal_error
 import uuid
 import base64
 from datetime import datetime, time, timedelta, date
-from flask import Blueprint, request, jsonify, send_from_directory
+from flask import Blueprint, request, jsonify, send_from_directory, current_app
 from sqlalchemy.orm import joinedload
 from config import BASE_DIR
 from models import db, Siswa, AbsensiHarian, PengajuanIzin, PengaturanJadwal
@@ -166,7 +167,7 @@ def submit_pengajuan_izin():
         if not file_path_surat:
             return jsonify({
                 "success": False,
-                "message": "Format atau isi berkas Surat Bukti tidak valid! Hanya berkas gambar asli (JPG/PNG/WEBP) atau PDF resmi (maksimal 5 MB) yang diizinkan."
+                "message": "Format atau isi berkas Surat Bukti tidak valid! Hanya berkas gambar asli (JPG/PNG/WEBP) atau PDF resmi (maksimal 3 MB) yang diizinkan."
             }), 400
 
         saved_ttd = save_base64_file(tanda_tangan_siswa, subfolder='signatures', prefix=f"sig_izin_{siswa.nis}")
@@ -193,6 +194,27 @@ def submit_pengajuan_izin():
         db.session.add(pengajuan)
         db.session.commit()
         notify_data_changed("izin")
+
+        # Kirim Web Push Notification ke Guru Piket & Admin yang mengaktifkan notifikasi
+        try:
+            from utils.push_service import send_push_broadcast
+            send_push_broadcast(
+                title=f"Pengajuan {jenis} Baru",
+                body=f"{siswa.nama} ({siswa.kelas}) mengajukan {jenis} untuk diverifikasi.",
+                role="piket",
+                url="/portal-piket",
+                tag="pengajuan-izin-baru",
+            )
+            send_push_broadcast(
+                title=f"Pengajuan {jenis} Baru",
+                body=f"{siswa.nama} ({siswa.kelas}) mengajukan {jenis} untuk diverifikasi.",
+                role="admin",
+                url="/dashboard?tab=verifikasi_izin",
+                tag="pengajuan-izin-baru",
+            )
+        except Exception as push_err:
+            current_app.logger.warning(f"Push notification skipped for new izin: {push_err}")
+
         return jsonify({
             "success": True,
             "message": f"Pengajuan {jenis} atas nama {siswa.nama} ({siswa.kelas}) berhasil dikirim dan sedang menunggu verifikasi guru.",
@@ -200,7 +222,7 @@ def submit_pengajuan_izin():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @izin_bp.route('/api/pengajuan_izin', methods=['GET'])
@@ -265,8 +287,21 @@ def verifikasi_pengajuan_izin(id):
         }), 400
 
     try:
-        pengajuan.status_pengajuan = aksi
-        pengajuan.catatan_guru = catatan
+        # Klaim transisi status secara atomik (anti-TOCTOU race condition di 16 threads Waitress / AUD-10)
+        claimed = db.session.query(PengajuanIzin).filter(
+            PengajuanIzin.id == pengajuan.id,
+            PengajuanIzin.status_pengajuan == "Menunggu"
+        ).update(
+            {"status_pengajuan": aksi, "catatan_guru": catatan},
+            synchronize_session=False
+        )
+        if claimed != 1:
+            db.session.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Pengajuan izin ini sudah diverifikasi oleh petugas lain secara bersamaan."
+            }), 409
+        db.session.refresh(pengajuan)
 
         # Jika disetujui, generasikan rekaman AbsensiHarian untuk rentang tanggal tersebut (HANYA pada hari sekolah aktif)
         if aksi == "Disetujui":
@@ -314,6 +349,20 @@ def verifikasi_pengajuan_izin(id):
         notify_data_changed("izin")
         notify_data_changed("presensi")
 
+        # Kirim Web Push Notification ke Siswa
+        try:
+            from utils.push_service import send_push_to_user
+            send_push_to_user(
+                user_id=pengajuan.siswa_id,
+                role='siswa',
+                title=f"Pengajuan Izin {aksi}",
+                body=f"Pengajuan izin {pengajuan.jenis} Anda telah {aksi.lower()} oleh Guru Piket.",
+                url="/portal-siswa",
+                tag="pengajuan-izin"
+            )
+        except Exception as push_err:
+            current_app.logger.warning(f"Push notification skipped for izin: {push_err}")
+
         # Catat jejak audit aktivitas verifikasi izin
         current_u = getattr(request, 'current_user', {})
         siswa_nama = getattr(pengajuan.siswa, 'nama', 'Siswa') if pengajuan.siswa else "Siswa"
@@ -335,7 +384,7 @@ def verifikasi_pengajuan_izin(id):
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return api_internal_error(e)
 
 
 @izin_bp.route('/api/pengajuan_izin/dokumen/<path:filename>', methods=['GET'])
