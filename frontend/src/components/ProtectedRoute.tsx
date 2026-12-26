@@ -31,7 +31,20 @@ export default function ProtectedRoute({
 
   // 1. Jika belum login, alihkan ke halaman login
   if (!isAuthenticated || !user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    let isManualLogout = false;
+    try {
+      if (sessionStorage.getItem("smkn21_manual_logout") === "1") {
+        isManualLogout = true;
+        sessionStorage.removeItem("smkn21_manual_logout");
+      }
+    } catch {
+      // abaikan error storage
+    }
+    return isManualLogout ? (
+      <Navigate to="/login" replace />
+    ) : (
+      <Navigate to="/login" state={{ from: location }} replace />
+    );
   }
 
   // 2. Proteksi Hari Libur untuk Akun Siswa & Guru Piket

@@ -24,6 +24,7 @@ export default function ModalKalenderLibur({
   onClose,
   onRefreshStatus,
   initialTab = "daftar",
+  embedded = false,
 }: ModalKalenderLiburProps): React.JSX.Element | null {
   const [activeTab, setActiveTab] = useState<TabType>(
     (initialTab as TabType) || "daftar"
@@ -134,23 +135,16 @@ export default function ModalKalenderLibur({
     }
   };
 
-  return (
+  const innerContent = (
     <>
-      <Sheet
-        isOpen={isOpen}
-        onClose={onClose}
-        labelledBy="modal-libur-title"
-        size="xl"
-        tall
-      >
-        {/* Header Modal */}
-        <div className="px-5 py-4 border-b border-slate-200 bg-white flex items-start justify-between gap-4 shrink-0 select-none">
+      {!embedded && (
+        <div className="px-5 py-4 border-b border-slate-100 bg-white flex items-start justify-between gap-4 shrink-0 select-none">
           <div className="min-w-0">
             <h2
               id="modal-libur-title"
-              className="text-base font-semibold tracking-tight text-slate-900"
+              className="text-base font-bold tracking-tight text-slate-900"
             >
-              Kalender akademik
+              Kalender Akademik
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Kelola libur semester, tanggal merah, dan agenda khusus sekolah
@@ -159,111 +153,146 @@ export default function ModalKalenderLibur({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
             title="Tutup"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
+      )}
 
-        {/* Banner Status Operasional Hari Ini */}
-        <StatusHariIniBanner
-          statusToday={statusToday}
-          onTriggerOverride={handleTriggerOverride}
-        />
+      {/* Banner Status Operasional Hari Ini */}
+      <StatusHariIniBanner
+        statusToday={statusToday}
+        onTriggerOverride={handleTriggerOverride}
+      />
 
-        {/* Banner Notifikasi Feedback */}
-        <NotificationBanner
-          notification={notification}
-          onClose={() => setNotification(null)}
-        />
+      {/* Banner Notifikasi Feedback */}
+      <NotificationBanner
+        notification={notification}
+        onClose={() => setNotification(null)}
+      />
 
-        {/* Tab Navigasi */}
-        <div className="px-5 border-b border-slate-200 flex items-center gap-5 shrink-0 overflow-x-auto">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleTabChange(tab.id)}
-              className={`py-3 -mb-px text-sm font-medium border-b-2 whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
-                activeTab === tab.id
-                  ? "border-slate-900 text-slate-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <span>{tab.label}</span>
-              {typeof tab.count === "number" && (
-                <span className="text-xs text-slate-400 tabular-nums">
-                  {tab.count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+      {/* Tab Navigasi */}
+      <div className="px-5 sm:px-6 border-b border-slate-200 flex items-center gap-5 shrink-0 overflow-x-auto bg-white">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => handleTabChange(tab.id)}
+            className={`py-3 -mb-px text-sm font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
+              activeTab === tab.id
+                ? "border-[#2563EB] text-[#2563EB]"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <span>{tab.label}</span>
+            {typeof tab.count === "number" && (
+              <span
+                className={`text-xs tabular-nums px-1.5 py-0.5 rounded-md ${
+                  activeTab === tab.id
+                    ? "bg-[#EAF2FF] text-[#2563EB]"
+                    : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                {tab.count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
 
-        {/* Konten Tab Aktif */}
-        <div className="flex-1 overflow-y-auto px-5 py-5">
-          {activeTab === "daftar" && (
-            <TabDaftarKalender
-              isLoading={isLoading}
-              events={liburList}
-              selectedYear={selectedTahun}
-              selectedMonth={calendarMonth}
-              onSelectYear={setSelectedTahun}
-              onSelectMonth={setCalendarMonth}
-              onAddNewHoliday={(prefilledDate) => {
-                initNewForm(prefilledDate);
-                setActiveTab("tambah");
-              }}
-              onEditEvent={(item) => {
-                initEditForm(item);
-                setActiveTab("tambah");
-              }}
-              onDeleteEvent={(item) => setDeletingItem(item)}
-              onPreviewSurat={(item) => setPreviewSuratModal(item)}
-            />
-          )}
+      {/* Konten Tab Aktif */}
+      <div
+        className={
+          embedded
+            ? "px-5 sm:px-6 py-5"
+            : "flex-1 overflow-y-auto px-5 py-5"
+        }
+      >
+        {activeTab === "daftar" && (
+          <TabDaftarKalender
+            isLoading={isLoading}
+            events={liburList}
+            selectedYear={selectedTahun}
+            selectedMonth={calendarMonth}
+            onSelectYear={setSelectedTahun}
+            onSelectMonth={setCalendarMonth}
+            onAddNewHoliday={(prefilledDate) => {
+              initNewForm(prefilledDate);
+              setActiveTab("tambah");
+            }}
+            onEditEvent={(item) => {
+              initEditForm(item);
+              setActiveTab("tambah");
+            }}
+            onDeleteEvent={(item) => setDeletingItem(item)}
+            onPreviewSurat={(item) => setPreviewSuratModal(item)}
+          />
+        )}
 
-          {activeTab === "import_file" && (
-            <TabImportJadwal
-              importFileObj={importFileObj}
-              isImporting={isImporting}
-              isDragOver={isDragOver}
-              importStats={importStats}
-              onFileSelect={handleFileSelect}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              onSubmitImport={executeImport}
-            />
-          )}
+        {activeTab === "import_file" && (
+          <TabImportJadwal
+            importFileObj={importFileObj}
+            isImporting={isImporting}
+            isDragOver={isDragOver}
+            importStats={importStats}
+            onFileSelect={handleFileSelect}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            onSubmitImport={executeImport}
+          />
+        )}
 
-          {activeTab === "tambah" && (
-            <TabFormJadwal
-              formData={formData}
-              editingId={editingId}
-              isSubmitting={isSubmittingForm}
-              isUploadingSurat={isUploadingSurat}
-              onFieldChange={updateFormField}
-              onDateRangeChange={setFormDateRange}
-              onAttachmentSelected={handleSelectAttachment}
-              onAttachmentRemoved={handleRemoveAttachment}
-              onPreviewAttachment={() =>
-                setPreviewSuratModal({
-                  nama: formData.nama || "Surat Edaran",
-                  lampiran_surat: formData.lampiranUrl,
-                  nama_file_surat: formData.lampiranNamaFile,
-                })
-              }
-              onCancel={() => {
-                resetForm();
-                setActiveTab("daftar");
-              }}
-              onSubmit={submitForm}
-            />
-          )}
-        </div>
-      </Sheet>
+        {activeTab === "tambah" && (
+          <TabFormJadwal
+            formData={formData}
+            editingId={editingId}
+            isSubmitting={isSubmittingForm}
+            isUploadingSurat={isUploadingSurat}
+            onFieldChange={updateFormField}
+            onDateRangeChange={setFormDateRange}
+            onAttachmentSelected={handleSelectAttachment}
+            onAttachmentRemoved={handleRemoveAttachment}
+            onPreviewAttachment={() =>
+              setPreviewSuratModal({
+                nama: formData.nama || "Surat Edaran",
+                lampiran_surat: formData.lampiranUrl,
+                nama_file_surat: formData.lampiranNamaFile,
+              })
+            }
+            onCancel={() => {
+              resetForm();
+              setActiveTab("daftar");
+            }}
+            onSubmit={submitForm}
+          />
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <>
+      {embedded ? (
+        <section
+          aria-label="Kalender Akademik dan Hari Libur"
+          className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.04)] overflow-hidden flex flex-col animate-in fade-in duration-200"
+        >
+          {innerContent}
+        </section>
+      ) : (
+        <Sheet
+          isOpen={isOpen}
+          onClose={onClose}
+          labelledBy="modal-libur-title"
+          size="xl"
+          tall
+        >
+          {innerContent}
+        </Sheet>
+      )}
 
       {/* Sub-modal: Konfirmasi Hapus Agenda */}
       <ModalKonfirmasiHapus

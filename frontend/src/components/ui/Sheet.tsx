@@ -4,6 +4,12 @@ import { X } from "lucide-react";
 
 const openSheets: object[] = [];
 let lockCount = 0;
+let savedHtmlOverflow = "";
+let savedBodyOverflow = "";
+let savedHtmlOverscroll = "";
+let savedBodyOverscroll = "";
+let savedHtmlGutter = "";
+let savedBodyPaddingRight = "";
 
 const SIZE = {
   sm: "sm:max-w-sm",
@@ -42,7 +48,27 @@ export default function Sheet({
     const token = {};
     openSheets.push(token);
     if (lockCount++ === 0) {
-      document.body.style.overflow = "hidden";
+      const htmlEl = document.documentElement;
+      const bodyEl = document.body;
+      const scrollbarGap = Math.max(0, window.innerWidth - htmlEl.clientWidth);
+      const computedPadRight =
+        parseFloat(window.getComputedStyle(bodyEl).paddingRight) || 0;
+
+      savedHtmlOverflow = htmlEl.style.overflow;
+      savedBodyOverflow = bodyEl.style.overflow;
+      savedHtmlOverscroll = htmlEl.style.overscrollBehavior;
+      savedBodyOverscroll = bodyEl.style.overscrollBehavior;
+      savedHtmlGutter = htmlEl.style.scrollbarGutter;
+      savedBodyPaddingRight = bodyEl.style.paddingRight;
+
+      htmlEl.style.scrollbarGutter = "auto";
+      htmlEl.style.overflow = "hidden";
+      bodyEl.style.overflow = "hidden";
+      htmlEl.style.overscrollBehavior = "none";
+      bodyEl.style.overscrollBehavior = "none";
+      if (scrollbarGap > 0) {
+        bodyEl.style.paddingRight = `${computedPadRight + scrollbarGap}px`;
+      }
     }
 
     // Modal bersarang: hanya sheet paling atas yang merespons tombol Escape
@@ -62,7 +88,14 @@ export default function Sheet({
         openSheets.splice(idx, 1);
       }
       if (--lockCount === 0) {
-        document.body.style.overflow = "";
+        const htmlEl = document.documentElement;
+        const bodyEl = document.body;
+        htmlEl.style.overflow = savedHtmlOverflow;
+        bodyEl.style.overflow = savedBodyOverflow;
+        htmlEl.style.overscrollBehavior = savedHtmlOverscroll;
+        bodyEl.style.overscrollBehavior = savedBodyOverscroll;
+        htmlEl.style.scrollbarGutter = savedHtmlGutter;
+        bodyEl.style.paddingRight = savedBodyPaddingRight;
       }
     };
   }, [isOpen]);
@@ -74,20 +107,20 @@ export default function Sheet({
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelledBy}
-      className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4"
+      className="fixed inset-0 z-[70] flex items-end justify-center overscroll-contain sm:items-center sm:p-4"
     >
       {/* Backdrop */}
       <div
         aria-hidden="true"
         onClick={closeOnBackdrop ? onClose : undefined}
-        className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-200"
+        className="absolute inset-0 touch-none bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-200"
       />
 
       {/* Sheet Panel */}
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`relative flex w-full flex-col overflow-hidden rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-hidden animate-in slide-in-from-bottom duration-300 ease-out-expo sm:h-auto sm:max-h-[90dvh] sm:rounded-3xl sm:pb-0 sm:slide-in-from-bottom-2 sm:zoom-in-95 ${
+        className={`relative flex w-full flex-col overflow-hidden rounded-t-[26px] border border-white/95 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_24px_60px_rgba(23,37,84,0.22)] outline-hidden animate-in slide-in-from-bottom duration-300 ease-out-expo sm:h-auto sm:max-h-[90dvh] sm:rounded-[26px] sm:pb-0 sm:slide-in-from-bottom-2 sm:zoom-in-95 ${
           tall ? "h-[92dvh]" : "max-h-[92dvh]"
         } ${widthClass ?? SIZE[size]}`}
       >
@@ -122,13 +155,13 @@ export function SheetHeader({
 }) {
   return (
     <div
-      className={`flex shrink-0 items-start justify-between gap-3 px-5 pb-3 pt-3 sm:p-5 ${className}`}
+      className={`flex shrink-0 items-start justify-between gap-3 px-4 pb-3 pt-3 sm:p-5 ${className}`}
     >
       <div className="flex items-center gap-3 min-w-0">
         {icon && <div className="shrink-0">{icon}</div>}
         <div className="min-w-0">
           {title && (
-            <h3 id={id} className="text-base font-bold text-slate-900 truncate">
+            <h3 id={id} className="text-base font-extrabold text-[#172554] truncate">
               {title}
             </h3>
           )}
@@ -159,7 +192,7 @@ export function SheetBody({
   className?: string;
 }) {
   return (
-    <div className={`min-h-0 flex-1 overflow-y-auto px-5 pb-5 ${className}`}>
+    <div className={`min-h-0 flex-1 overflow-y-auto px-4 pb-5 sm:px-5 ${className}`}>
       {children}
     </div>
   );
@@ -174,7 +207,7 @@ export function SheetFooter({
 }) {
   return (
     <div
-      className={`grid shrink-0 grid-cols-2 gap-2 border-t border-slate-100 bg-white px-5 py-3 sm:flex sm:justify-end ${className}`}
+      className={`grid shrink-0 grid-cols-2 gap-2 border-t border-slate-100 bg-white px-4 py-3.5 sm:px-5 [&>*:only-child]:col-span-2 sm:flex sm:items-center sm:justify-end ${className}`}
     >
       {children}
     </div>

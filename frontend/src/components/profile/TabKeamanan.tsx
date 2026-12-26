@@ -3,6 +3,8 @@ import { KeyRound, ChevronDown, ChevronUp } from "lucide-react";
 import TabUbahPassword from "./TabUbahPassword";
 import TabKeamanan2FA from "./TabKeamanan2FA";
 import TabIdleLock from "./TabIdleLock";
+import TabRiwayatLogin from "./TabRiwayatLogin";
+import TabNotifikasiPush from "./TabNotifikasiPush";
 import { AuthUser } from "../../types/auth";
 
 export interface TabKeamananProps {
@@ -80,6 +82,12 @@ export default function TabKeamanan({
 
       {/* 3. Status 2FA (Posisi di Bawah Ubah Kata Sandi) */}
       <TabKeamanan2FA user={user} updateUserProfile={updateUserProfile} />
+
+      {/* 4. Notifikasi Push PWA */}
+      <TabNotifikasiPush />
+
+      {/* 5. Riwayat Login (Di Bawah Notifikasi & 2FA) */}
+      <TabRiwayatLogin user={user} />
     </div>
   );
 }

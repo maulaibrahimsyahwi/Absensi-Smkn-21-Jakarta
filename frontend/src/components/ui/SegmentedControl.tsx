@@ -27,14 +27,14 @@ export default function SegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`relative grid rounded-xl bg-slate-100 p-1 select-none ${className}`}
+      className={`relative grid w-full max-w-full min-w-0 rounded-full bg-[#EAF2FF]/80 p-1 select-none ${className}`}
       style={{
         gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
       }}
     >
       <span
         aria-hidden
-        className="absolute inset-y-1 left-1 rounded-lg bg-white shadow-sm transition-transform duration-300 ease-out-expo pointer-events-none"
+        className="absolute inset-y-1 left-1 rounded-full bg-white shadow-[0_3px_10px_rgba(37,99,235,0.12)] transition-transform duration-300 ease-out-expo pointer-events-none"
         style={{
           width: `calc((100% - 0.5rem) / ${options.length})`,
           transform: `translateX(${index * 100}%)`,
@@ -47,17 +47,17 @@ export default function SegmentedControl<T extends string>({
           role="tab"
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
-          className={`relative z-10 flex min-h-10 items-center justify-center gap-1.5 px-3 text-xs font-bold transition-colors cursor-pointer ${
-            o.value === value ? "text-blue-700" : "text-slate-500 hover:text-slate-800"
+          className={`relative z-10 flex min-h-9 min-w-0 overflow-hidden items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs leading-tight font-bold transition-colors cursor-pointer ${
+            o.value === value ? "text-[#2563EB]" : "text-[#172554]/65 hover:text-[#172554]"
           }`}
         >
-          <span>{o.label}</span>
+          <span className="min-w-0 truncate">{o.label}</span>
           {typeof o.count === "number" && (
             <span
-              className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums font-extrabold ${
+              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums font-extrabold ${
                 o.value === value
-                  ? "bg-blue-100 text-blue-700"
-                  : "bg-slate-200/80 text-slate-600"
+                  ? "bg-[#EEF5FF] text-[#2563EB]"
+                  : "bg-white/75 text-[#172554]/70"
               }`}
             >
               {o.count}

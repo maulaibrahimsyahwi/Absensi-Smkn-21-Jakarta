@@ -44,10 +44,12 @@ export default function FloatingPanel({
       const a = anchorRef.current;
       if (!a) return;
       const r = a.getBoundingClientRect();
-      const w = width === "anchor" ? Math.max(r.width, 220) : width;
+      const rawW = width === "anchor" ? Math.max(r.width, 220) : width;
+      const w = Math.min(rawW, window.innerWidth - 16);
       const below = window.innerHeight - r.bottom - 12;
       const above = r.top - 12;
-      const up = below < 220 && above > below;
+      const needed = Math.min(maxHeight, 340);
+      const up = below < needed && above > below;
       const maxH = Math.max(160, Math.min(maxHeight, up ? above : below));
       const left = Math.min(
         Math.max(8, align === "right" ? r.right - w : r.left),
@@ -106,7 +108,7 @@ export default function FloatingPanel({
         bottom: pos.bottom,
         maxHeight: pos.maxH,
       }}
-      className={`z-[75] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white shadow-xl animate-in fade-in zoom-in-95 duration-100 ${className}`}
+      className={`z-[75] overflow-y-auto overscroll-contain rounded-[22px] border border-white/95 bg-white shadow-[0_16px_42px_rgba(37,99,235,0.12),0_2px_8px_rgba(15,23,42,0.06)] animate-in fade-in zoom-in-95 duration-100 ${className}`}
     >
       {children}
     </div>,

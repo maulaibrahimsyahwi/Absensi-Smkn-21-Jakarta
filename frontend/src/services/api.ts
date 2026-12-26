@@ -117,7 +117,14 @@ api.interceptors.response.use(
         url.includes("/detect_liveness") ||
         url.includes("/detect_face");
 
+      // Jangan redirect ke /login saat layar sedang terkunci (IdleLockScreen mencabut token sesi di server)
+      const isIdleLocked =
+        typeof window !== "undefined" &&
+        (localStorage.getItem("smkn21_piket_idle_locked") === "true" ||
+          sessionStorage.getItem("smkn21_piket_idle_locked") === "true");
+
       if (
+        isIdleLocked ||
         isLoginRequest ||
         isPasswordCheckFailure ||
         isVerificationEndpoint ||

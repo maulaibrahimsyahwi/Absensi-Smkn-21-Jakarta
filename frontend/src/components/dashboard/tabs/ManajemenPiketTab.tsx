@@ -23,6 +23,7 @@ export interface StafItem {
   nama: string;
   username: string;
   role: string;
+  jenis_kelamin?: "Laki-laki" | "Perempuan" | string;
   has_signature?: boolean;
   active_device_id?: string | null;
   last_active_at?: string | null;
@@ -49,6 +50,9 @@ export default function ManajemenPiketTab() {
   const [addUsername, setAddUsername] = useState("");
   const [addPassword, setAddPassword] = useState("");
   const [addRole, setAddRole] = useState("piket");
+  const [addJenisKelamin, setAddJenisKelamin] = useState<
+    "Laki-laki" | "Perempuan"
+  >("Laki-laki");
   const [addLoading, setAddLoading] = useState(false);
   const [addError, setAddError] = useState("");
 
@@ -58,6 +62,9 @@ export default function ManajemenPiketTab() {
   const [editUsername, setEditUsername] = useState("");
   const [editPassword, setEditPassword] = useState("");
   const [editRole, setEditRole] = useState("piket");
+  const [editJenisKelamin, setEditJenisKelamin] = useState<
+    "Laki-laki" | "Perempuan"
+  >("Laki-laki");
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState("");
 
@@ -212,6 +219,7 @@ export default function ManajemenPiketTab() {
           username: nipValue,
           password: finalPassword,
           role: addRole,
+          jenis_kelamin: addJenisKelamin,
         },
       );
       if (res.data && res.data.success) {
@@ -224,6 +232,7 @@ export default function ManajemenPiketTab() {
         setAddUsername("");
         setAddPassword("");
         setAddRole("piket");
+        setAddJenisKelamin("Laki-laki");
         fetchStafList();
       }
     } catch (err: unknown) {
@@ -243,6 +252,9 @@ export default function ManajemenPiketTab() {
     setEditUsername(staf.username);
     setEditPassword("");
     setEditRole(staf.role || "piket");
+    setEditJenisKelamin(
+      staf.jenis_kelamin === "Perempuan" ? "Perempuan" : "Laki-laki",
+    );
     setEditError("");
   };
 
@@ -257,6 +269,7 @@ export default function ManajemenPiketTab() {
         nama: editNama.trim(),
         username: editUsername.trim(),
         role: editRole,
+        jenis_kelamin: editJenisKelamin,
       };
       if (editPassword.trim()) {
         payload.password = editPassword.trim();
@@ -393,14 +406,14 @@ export default function ManajemenPiketTab() {
   const roleMeta = (role: string) => ROLE_META[role] ?? ROLE_META.piket;
 
   const inputCls =
-    "w-full min-h-11 rounded-md border border-slate-200 bg-white px-3 text-sm placeholder:text-slate-400 focus:border-slate-900 focus:outline-hidden disabled:bg-slate-50 disabled:text-slate-500";
-  const labelCls = "mb-1 block text-xs font-medium text-slate-600";
+    "w-full min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-hidden disabled:bg-slate-50 disabled:text-slate-500 transition-all";
+  const labelCls = "mb-1.5 block text-xs font-bold text-slate-700";
   const errorCls =
-    "flex items-center gap-2 rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700";
+    "flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700";
   const rowBtn =
-    "inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer";
+    "inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 cursor-pointer";
   const iconBtn =
-    "grid h-9 w-9 place-items-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 cursor-pointer";
+    "grid h-9 w-9 place-items-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 cursor-pointer";
 
   const renderRole = (staf: StafItem) => {
     const meta = roleMeta(staf.role);
@@ -484,7 +497,7 @@ export default function ManajemenPiketTab() {
               type="button"
               onClick={() => setShowResetPerpusAllConfirm(true)}
               disabled={resetDeviceLoading}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
             >
               <RotateCcw
                 className={`h-4 w-4 text-slate-500 ${resetDeviceLoading ? "animate-spin" : ""}`}
@@ -500,7 +513,7 @@ export default function ManajemenPiketTab() {
                 setAddError("");
                 setShowAddModal(true);
               }}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 cursor-pointer"
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-blue-700 cursor-pointer"
             >
               <UserPlus className="h-4 w-4" />
               Tambah guru piket
@@ -508,7 +521,7 @@ export default function ManajemenPiketTab() {
           </div>
         </div>
 
-        <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200">
+        <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-xs">
           {[
             {
               l: "Total piket",
@@ -550,12 +563,12 @@ export default function ManajemenPiketTab() {
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           placeholder="Cari nama guru atau username/NIP…"
-          className="min-h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 text-sm placeholder:text-slate-400 focus:border-slate-900 focus:outline-hidden"
+          className="min-h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-sm placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:outline-hidden transition-all"
         />
       </div>
 
       {/* Daftar akun */}
-      <div className="min-h-[380px] overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="min-h-[380px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
         {loading ? (
           <SkeletonTable rows={4} cols={6} className="min-h-[380px]" />
         ) : filteredStaf.length === 0 ? (
@@ -583,7 +596,7 @@ export default function ManajemenPiketTab() {
                         <div
                           className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${
                             isPrimaryAdmin
-                              ? "bg-slate-900 text-white"
+                              ? "bg-blue-600 text-white"
                               : "bg-slate-100 text-slate-600"
                           }`}
                         >
@@ -594,7 +607,8 @@ export default function ManajemenPiketTab() {
                             {staf.nama}
                           </p>
                           <p className="font-mono text-xs text-slate-500">
-                            NIP {staf.username}
+                            NIP {staf.username} ·{" "}
+                            {staf.jenis_kelamin === "Perempuan" ? "P" : "L"}
                           </p>
                         </div>
                       </div>
@@ -720,15 +734,22 @@ export default function ManajemenPiketTab() {
                             <div
                               className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-semibold ${
                                 isPrimaryAdmin
-                                  ? "bg-slate-900 text-white"
+                                  ? "bg-blue-600 text-white"
                                   : "bg-slate-100 text-slate-600"
                               }`}
                             >
                               {staf.nama.charAt(0).toUpperCase()}
                             </div>
-                            <p className="font-medium text-slate-900">
-                              {staf.nama}
-                            </p>
+                            <div className="min-w-0">
+                              <p className="font-medium text-slate-900">
+                                {staf.nama}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {staf.jenis_kelamin === "Perempuan"
+                                  ? "Perempuan"
+                                  : "Laki-laki"}
+                              </p>
+                            </div>
                           </div>
                         </td>
 
@@ -819,7 +840,10 @@ export default function ManajemenPiketTab() {
           subtitle="Pendaftaran akun resmi SMKN 21 Jakarta"
           onClose={() => setShowAddModal(false)}
         />
-        <form onSubmit={handleCreateStaf}>
+        <form
+          onSubmit={handleCreateStaf}
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <SheetBody>
             <div className="space-y-4 pt-1">
               {addError && (
@@ -881,6 +905,28 @@ export default function ManajemenPiketTab() {
               </div>
 
               <div>
+                <label className={labelCls}>
+                  Jenis kelamin <span className="text-rose-500">*</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["Laki-laki", "Perempuan"] as const).map((jk) => (
+                    <button
+                      key={jk}
+                      type="button"
+                      onClick={() => setAddJenisKelamin(jk)}
+                      className={`min-h-10 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                        addJenisKelamin === jk
+                          ? "bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.22)]"
+                          : "bg-[#EEF5FF] text-[#172554]/80 hover:bg-[#DCEAFE] hover:text-[#2563EB]"
+                      }`}
+                    >
+                      {jk}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
                 <label className={labelCls}>Peran / wewenang akses</label>
                 <CustomDropdown
                   value={addRole}
@@ -927,7 +973,10 @@ export default function ManajemenPiketTab() {
           subtitle={editingStaf?.nama}
           onClose={() => setEditingStaf(null)}
         />
-        <form onSubmit={handleUpdateStaf}>
+        <form
+          onSubmit={handleUpdateStaf}
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <SheetBody>
             <div className="space-y-4 pt-1">
               {editError && (
@@ -970,6 +1019,26 @@ export default function ManajemenPiketTab() {
                   placeholder="Kosongkan jika tetap"
                   className={inputCls}
                 />
+              </div>
+
+              <div>
+                <label className={labelCls}>Jenis kelamin</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["Laki-laki", "Perempuan"] as const).map((jk) => (
+                    <button
+                      key={jk}
+                      type="button"
+                      onClick={() => setEditJenisKelamin(jk)}
+                      className={`min-h-10 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                        editJenisKelamin === jk
+                          ? "bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.22)]"
+                          : "bg-[#EEF5FF] text-[#172554]/80 hover:bg-[#DCEAFE] hover:text-[#2563EB]"
+                      }`}
+                    >
+                      {jk}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div>
@@ -1025,7 +1094,10 @@ export default function ManajemenPiketTab() {
           subtitle={resetStaf?.nama}
           onClose={() => setResetStaf(null)}
         />
-        <form onSubmit={handleResetPassword}>
+        <form
+          onSubmit={handleResetPassword}
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <SheetBody>
             <div className="space-y-4 pt-1">
               <p className="text-sm leading-relaxed text-slate-600">

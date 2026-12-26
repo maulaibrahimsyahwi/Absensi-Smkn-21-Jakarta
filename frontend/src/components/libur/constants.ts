@@ -44,16 +44,16 @@ export const ACCEPTED_ATTACHMENT_EXTENSIONS = [
   ".webp",
 ] as const;
 
-/* Kelas CSS bersama agar seluruh form dan dialog konsisten */
+/* Kelas CSS bersama agar seluruh form dan dialog konsisten dengan tema SMKN 21 */
 export const UI_CLASSES = {
   input:
-    "w-full px-3 py-2 rounded-md border border-slate-300 text-sm bg-white placeholder:text-slate-400 focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-hidden transition-colors",
-  label: "block text-sm font-medium text-slate-700 mb-1.5",
+    "w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-hidden transition-all",
+  label: "block text-xs font-bold text-slate-700 mb-1.5",
   primaryButton:
-    "inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-slate-900 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium transition-colors cursor-pointer",
+    "inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer",
   ghostButton:
-    "px-3.5 py-2 rounded-md text-sm font-medium text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer",
+    "px-3.5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer",
   outlineButton:
-    "inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 hover:bg-white text-xs font-medium text-slate-800 transition-colors cursor-pointer",
+    "inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-2xs transition-colors cursor-pointer",
 } as const;
 

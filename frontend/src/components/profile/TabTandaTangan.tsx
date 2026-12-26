@@ -23,10 +23,12 @@ export default function TabTandaTangan({
   const [ttdError, setTtdError] = useState("");
   const [ttdSuccess, setTtdSuccess] = useState("");
 
+  const hasSignature = Boolean(user?.has_signature || user?.tanda_tangan);
+
   const handleInitiateTtdUpdate = () => {
     setTtdError("");
     setTtdSuccess("");
-    if (isSiswa && user?.tanda_tangan) {
+    if (isSiswa && hasSignature) {
       setTtdPasswordPrompt(true);
     } else {
       setShowSignaturePad(true);
@@ -91,7 +93,7 @@ export default function TabTandaTangan({
                 Tanda Tangan Digital
               </h5>
               <p className="text-[11px] text-slate-500">
-                {user?.tanda_tangan
+                {hasSignature
                   ? "Tanda tangan aktif tersimpan"
                   : "Belum ada tanda tangan digital"}
               </p>
@@ -99,12 +101,12 @@ export default function TabTandaTangan({
           </div>
           <span
             className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-              user?.tanda_tangan
+              hasSignature
                 ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                 : "bg-slate-100 text-slate-600 border-slate-200"
             }`}
           >
-            {user?.tanda_tangan ? "Tersimpan" : "Belum"}
+            {hasSignature ? "Tersimpan" : "Belum"}
           </span>
         </div>
 
@@ -123,7 +125,7 @@ export default function TabTandaTangan({
           onClick={handleInitiateTtdUpdate}
           className="w-full py-2.5 px-4 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition shadow-xs cursor-pointer"
         >
-          {user?.tanda_tangan
+          {hasSignature
             ? "Perbarui Tanda Tangan"
             : "Buat Tanda Tangan Digital"}
         </button>

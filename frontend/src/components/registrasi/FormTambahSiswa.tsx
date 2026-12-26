@@ -1,16 +1,13 @@
 import React, { useState, useEffect } from "react";
 import Webcam from "react-webcam";
-import {
-  UserPlus,
-  Camera,
-  X,
-  RefreshCw,
-} from "lucide-react";
+import { Camera, X, RefreshCw } from "lucide-react";
+import { UsersDuotoneIcon } from "../ui/ThemeIcons";
 import { Siswa } from "../../types/siswa";
 import SegmentedControl from "../ui/SegmentedControl";
 import Button from "../ui/Button";
 import Field, { INPUT_CLASS } from "../ui/Field";
 import KelasPicker from "./KelasPicker";
+import permissionCameraImg from "../../assets/permission-camera.webp";
 
 export interface FormTambahSiswaProps {
   nis: string;
@@ -86,11 +83,11 @@ export default function FormTambahSiswa({
   const ready = samples.length >= 3 && consent;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6">
-      <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100">
-        <div className="flex items-center gap-2">
-          <UserPlus className="w-5 h-5 text-blue-600" />
-          <h2 className="text-base font-bold text-slate-900">
+    <div className="bg-white rounded-[22px] border border-white/95 shadow-[0_12px_32px_rgba(37,99,235,0.065),0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-6 min-w-0">
+      <div className="flex items-center justify-between gap-2 pb-4 mb-5 border-b border-slate-100">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <UsersDuotoneIcon className="w-5 h-5 shrink-0" />
+          <h2 className="text-base font-extrabold text-[#172554] truncate">
             {reRecordingSiswa
               ? `Rekam Ulang Wajah ${reRecordingSiswa.nama}`
               : "Daftarkan Siswa & Sampel Wajah"}
@@ -100,12 +97,25 @@ export default function FormTambahSiswa({
           <button
             type="button"
             onClick={onCancelReRecord}
-            className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+            className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer shrink-0"
           >
             Batal
           </button>
         )}
       </div>
+
+      {reRecordingSiswa && (
+        <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-800 flex items-start gap-2.5 animate-in fade-in">
+          <Camera className="w-4 h-4 text-blue-600 mt-0.5 shrink-0" />
+          <div className="space-y-0.5">
+            <p className="text-[11px] text-blue-700 leading-relaxed">
+              Silakan ambil 3 sampel foto wajah terbaru untuk{" "}
+              <b>{reRecordingSiswa.nama}</b> ({reRecordingSiswa.kelas}), lalu
+              centang persetujuan dan klik tombol <b>Perbarui Wajah</b> di bawah
+            </p>
+          </div>
+        </div>
+      )}
 
       <form onSubmit={onSubmit}>
         <div className="space-y-4 mb-5">
@@ -247,8 +257,13 @@ export default function FormTambahSiswa({
               className="w-full h-full object-cover"
             />
             {camError && (
-              <div className="absolute inset-0 grid place-items-center bg-slate-950/90 p-6 text-center text-sm text-slate-200">
-                {camError}
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-slate-950/92 p-5 text-center text-xs sm:text-sm text-slate-200">
+                <img
+                  src={permissionCameraImg}
+                  alt="Kamera tidak dapat diakses"
+                  className="h-28 sm:h-32 w-auto object-contain select-none pointer-events-none"
+                />
+                <p className="max-w-xs leading-relaxed">{camError}</p>
               </div>
             )}
             {flash && (
@@ -293,7 +308,7 @@ export default function FormTambahSiswa({
           <button
             type="button"
             onClick={shoot}
-            className="w-full mt-2.5 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 hover:bg-slate-800 text-white flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer min-h-11"
+            className="w-full mt-2.5 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer min-h-11"
           >
             <Camera className="w-4 h-4" />
             <span>Ambil Foto {currentSlot + 1}</span>

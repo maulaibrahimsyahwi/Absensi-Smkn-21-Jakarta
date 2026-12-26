@@ -171,8 +171,8 @@ export default function TabInfoProfil({
             </h4>
             <p className="text-xs text-slate-500">
               {isSiswa
-                ? `${user?.nis} • ${user?.kelas}`
-                : `${user?.username} • ${user?.role === "piket" ? "Petugas Guru Piket" : "Administrator"}`}
+                ? `${user?.nis} • ${user?.kelas}${user?.jenis_kelamin ? ` • ${user.jenis_kelamin}` : ""}`
+                : `${user?.username} • ${user?.role === "piket" ? "Petugas Guru Piket" : user?.role === "perpus" ? "Petugas Perpustakaan" : "Administrator"}${user?.jenis_kelamin ? ` • ${user.jenis_kelamin}` : ""}`}
             </p>
           </div>
 

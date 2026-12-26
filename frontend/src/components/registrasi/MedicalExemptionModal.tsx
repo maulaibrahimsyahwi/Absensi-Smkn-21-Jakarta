@@ -205,9 +205,20 @@ export default function MedicalExemptionModal({
 
               {reason === "Lainnya" && (
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Catatan Kategori Lainnya (Singkat)
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Catatan Kategori Lainnya (Singkat)
+                    </label>
+                    <span
+                      className={`text-[11px] font-mono tabular-nums ${
+                        catatanLainnya.length >= 100
+                          ? "text-rose-600 font-bold"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      {catatanLainnya.length}/100
+                    </span>
+                  </div>
                   <input
                     type="text"
                     maxLength={100}

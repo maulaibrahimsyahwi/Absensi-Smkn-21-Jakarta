@@ -72,10 +72,10 @@ export default function ActionMenu({
         aria-expanded={open}
         aria-label={label ? undefined : `Aksi lainnya untuk ${title}`}
         onClick={() => setOpen((o) => !o)}
-        className={`press inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer ${
+        className={`press inline-flex items-center justify-center gap-1.5 rounded-full border border-[#DCE7FB] bg-white text-[#172554] hover:bg-[#F5F9FF] cursor-pointer ${
           label
-            ? "min-h-11 px-3.5 text-sm font-bold xl:min-h-9"
-            : "h-11 w-11 xl:h-9 xl:w-9"
+            ? "min-h-10 px-4 text-xs sm:text-sm font-bold xl:min-h-9"
+            : "h-10 w-10 xl:h-9 xl:w-9"
         }`}
       >
         <MoreHorizontal className="h-4 w-4" />

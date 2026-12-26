@@ -83,10 +83,15 @@ export interface AbsensiRecord {
  */
 export interface PresensiPerpusRecord {
   id: number;
-  siswa_id: number;
+  siswa_id: number | null;
+  tipe_pengunjung?: "anggota" | "tamu";
   nama: string;
   nis: string;
   kelas: string;
+  status_instansi?: string | null;
+  kontak_tamu?: string | null;
+  has_signature?: boolean;
+  tanda_tangan_tamu?: string | null;
   jurusan?: string;
   waktu: string;               // YYYY-MM-DD HH:mm:ss (WIB)
   tanggal?: string;            // YYYY-MM-DD (WIB)

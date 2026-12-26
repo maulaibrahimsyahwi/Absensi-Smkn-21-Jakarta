@@ -52,12 +52,36 @@ export const presensiService = {
   },
 
   /**
-   * Mengirim verifikasi presensi perpustakaan.
+   * Mengirim verifikasi presensi perpustakaan (Anggota Sekolah via wajah).
    */
   verifyPerpus: async (
     payload: Record<string, unknown>,
   ): Promise<ApiResponse> => {
     const res = await api.post("/verify_perpus", payload, { timeout: 12000 });
+    return res.data;
+  },
+
+  /**
+   * Mencatat kunjungan Tamu Sekolah pada buku tamu digital perpustakaan (tanpa scan wajah).
+   */
+  submitPerpusTamu: async (payload: {
+    nama_tamu: string;
+    status_instansi: string;
+    kontak_tamu?: string;
+    keperluan: string;
+    tanda_tangan_tamu: string;
+  }): Promise<ApiResponse> => {
+    const res = await api.post("/absensi_perpus/tamu", payload, {
+      timeout: 15000,
+    });
+    return res.data;
+  },
+
+  /**
+   * Mengambil tanda tangan digital tamu perpustakaan secara on-demand.
+   */
+  getPerpusSignature: async (visitId: number): Promise<ApiResponse> => {
+    const res = await api.get(`/absensi_perpus/${visitId}/signature`);
     return res.data;
   },
 

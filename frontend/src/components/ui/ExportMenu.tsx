@@ -1,7 +1,8 @@
-import React, { useEffect, useId, useRef, useState } from "react";
-import { Download, FileSpreadsheet, FileText } from "lucide-react";
+import React, { useId, useRef, useState } from "react";
+import { ChevronDown, Download, FileSpreadsheet, FileText } from "lucide-react";
 import Button from "./Button";
 import Sheet, { SheetBody, SheetHeader } from "./Sheet";
+import FloatingPanel from "./FloatingPanel";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 export const EXPORT_FORMATS = {
@@ -65,28 +66,8 @@ export default function ExportMenu<F extends string>({
 }: ExportMenuProps<F>) {
   const isMobile = useMediaQuery("(max-width: 639px)");
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-
-  useEffect(() => {
-    if (!open || isMobile) return;
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, isMobile]);
 
   const list = (
     <ul role="menu" className="space-y-1 p-1.5 list-none m-0">
@@ -124,16 +105,23 @@ export default function ExportMenu<F extends string>({
   );
 
   return (
-    <div ref={ref} className={`relative ${className}`}>
+    <div className={`relative min-w-0 ${className}`}>
       <Button
+        ref={triggerRef}
         variant="outline"
-        className="w-full min-w-0 px-2.5 sm:px-4 text-xs sm:text-sm font-semibold"
+        size="sm"
+        className="w-full min-w-0 min-h-10 px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold"
         aria-haspopup="menu"
         aria-expanded={open}
         icon={<Download className="h-4 w-4 shrink-0" />}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="truncate">Unduh rekap</span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${
+            open ? "rotate-180 text-slate-700" : ""
+          }`}
+        />
       </Button>
 
       {isMobile ? (
@@ -152,16 +140,24 @@ export default function ExportMenu<F extends string>({
           <SheetBody>{list}</SheetBody>
         </Sheet>
       ) : (
-        open && (
-          <div className="absolute right-0 top-full z-30 mt-2 w-72 rounded-2xl border border-slate-200 bg-white shadow-xl animate-in fade-in zoom-in-95 duration-100">
-            {subtitle && (
-              <p className="border-b border-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-600">
+        <FloatingPanel
+          anchorRef={triggerRef}
+          open={open}
+          onClose={() => setOpen(false)}
+          align="right"
+          width={288}
+          maxHeight={420}
+        >
+          {subtitle && (
+            <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
+              <p className="text-xs font-bold text-slate-800">{title}</p>
+              <p className="text-[11px] font-medium text-slate-500 mt-0.5">
                 {subtitle}
               </p>
-            )}
-            {list}
-          </div>
-        )
+            </div>
+          )}
+          {list}
+        </FloatingPanel>
       )}
     </div>
   );

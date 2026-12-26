@@ -22,6 +22,10 @@ import api from "../../services/api";
 import Button from "../ui/Button";
 import { FULLSCREEN_ROUTES } from "../../utils/navVisibility";
 import {
+  getDeviceId,
+  getOrCreateDeviceId,
+} from "../../utils/deviceFingerprint";
+import {
   getStoredIdleTimeout,
   IdleTimeoutOption,
   IDLE_TIMEOUT_CHANGE_EVENT,
@@ -50,19 +54,24 @@ export default function IdleLockScreen() {
 
   const [isLocked, setIsLocked] = useState(() => {
     try {
-      return sessionStorage.getItem(LOCK_KEY) === "true";
+      return (
+        localStorage.getItem(LOCK_KEY) === "true" ||
+        sessionStorage.getItem(LOCK_KEY) === "true"
+      );
     } catch {
       return false;
     }
   });
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [requires2fa, setRequires2fa] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const lastActivity = useRef(Date.now());
 
-  // Sinkronisasi realtime saat opsi idle diubah di tab pengaturan atau tab browser lain
+  // Sinkronisasi realtime opsi idle & status kunci lintas tab (mencegah bypass dengan membuka tab baru / AUD-12)
   useEffect(() => {
     const handleSync = (e: Event) => {
       const custom = e as CustomEvent<IdleTimeoutOption>;
@@ -70,6 +79,12 @@ export default function IdleLockScreen() {
         setIdleMinutes(custom.detail);
       } else {
         setIdleMinutes(getStoredIdleTimeout());
+      }
+      try {
+        const lockedNow = localStorage.getItem(LOCK_KEY) === "true";
+        setIsLocked(lockedNow);
+      } catch {
+        /* abaikan */
       }
     };
     window.addEventListener(IDLE_TIMEOUT_CHANGE_EVENT, handleSync);
@@ -83,8 +98,33 @@ export default function IdleLockScreen() {
   const lock = useCallback(() => {
     setIsLocked(true);
     setSecondsLeft(null);
+    setRequires2fa(false);
+    setTotpCode("");
     try {
+      localStorage.setItem(LOCK_KEY, "true");
       sessionStorage.setItem(LOCK_KEY, "true");
+    } catch {
+      /* abaikan */
+    }
+    // Cabut sesi aktif di server & hapus token lokal saat terkunci (true server-enforced lock / AUD-12)
+    try {
+      const token = localStorage.getItem("smkn21_auth_token");
+      const activeDeviceId =
+        localStorage.getItem("perpus_device_id") ||
+        localStorage.getItem("smkn21_device_id");
+      localStorage.removeItem("smkn21_auth_token");
+      delete api.defaults.headers.common["Authorization"];
+      if (token) {
+        void api
+          .post("/auth/logout", null, {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              ...(activeDeviceId ? { "X-Device-ID": activeDeviceId } : {}),
+            },
+            timeout: 4000,
+          })
+          .catch(() => {});
+      }
     } catch {
       /* abaikan */
     }
@@ -94,6 +134,7 @@ export default function IdleLockScreen() {
     if (isEligible) return;
     setIsLocked(false);
     try {
+      localStorage.removeItem(LOCK_KEY);
       sessionStorage.removeItem(LOCK_KEY);
     } catch {
       /* abaikan */
@@ -164,32 +205,63 @@ export default function IdleLockScreen() {
     setLoading(true);
     setErrorMsg("");
     try {
+      const deviceId =
+        user.role === "perpus"
+          ? getOrCreateDeviceId()
+          : localStorage.getItem("perpus_device_id") || getDeviceId();
       const res = await api.post("/auth/login", {
         username: user.username,
         password,
+        role: user.role,
+        device_id: deviceId,
+        ...(totpCode.trim() ? { totp_code: totpCode.trim() } : {}),
       });
       if (res.data?.success) {
         if (res.data.token) {
           localStorage.setItem("smkn21_auth_token", res.data.token);
           api.defaults.headers.common["Authorization"] = `Bearer ${res.data.token}`;
         }
+        if (res.data.user?.role === "perpus" && res.data.user?.active_device_id) {
+          try {
+            localStorage.setItem(
+              "perpus_device_id",
+              String(res.data.user.active_device_id),
+            );
+          } catch {
+            /* abaikan */
+          }
+        }
         setIsLocked(false);
         setPassword("");
+        setTotpCode("");
+        setRequires2fa(false);
         lastActivity.current = Date.now();
         try {
+          localStorage.removeItem(LOCK_KEY);
           sessionStorage.removeItem(LOCK_KEY);
         } catch {
           /* abaikan */
         }
+      } else if (res.data?.requires_2fa) {
+        setRequires2fa(true);
+        setErrorMsg(
+          res.data?.message || "Masukkan kode 6 digit 2FA Authenticator.",
+        );
       } else {
         setErrorMsg(res.data?.message || "Kata sandi salah.");
         setPassword("");
       }
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })
-        .response?.data?.message;
-      setErrorMsg(msg || "Kata sandi salah. Silakan coba lagi.");
-      setPassword("");
+      const data = (
+        err as { response?: { data?: { message?: string; requires_2fa?: boolean } } }
+      ).response?.data;
+      if (data?.requires_2fa) {
+        setRequires2fa(true);
+      }
+      setErrorMsg(data?.message || "Kata sandi salah. Silakan coba lagi.");
+      if (!data?.requires_2fa) {
+        setPassword("");
+      }
     } finally {
       setLoading(false);
     }
@@ -197,6 +269,7 @@ export default function IdleLockScreen() {
 
   const handleSwitchUser = () => {
     try {
+      localStorage.removeItem(LOCK_KEY);
       sessionStorage.removeItem(LOCK_KEY);
     } catch {
       /* abaikan */
@@ -215,12 +288,14 @@ export default function IdleLockScreen() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] mx-auto flex max-w-sm items-center gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-sm text-white shadow-xl animate-in slide-in-from-bottom duration-300 lg:bottom-6"
+            className="fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] mx-auto flex max-w-sm items-center gap-3 rounded-2xl border border-amber-200 bg-white/95 backdrop-blur-md px-4 py-3 text-sm text-slate-800 shadow-xl animate-in slide-in-from-bottom duration-300 lg:inset-x-auto lg:right-6 lg:bottom-6 lg:mx-0"
           >
-            <Lock className="h-4 w-4 shrink-0 text-amber-400" />
-            <p className="text-xs">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-amber-100 bg-amber-50 text-amber-600">
+              <Lock className="h-4 w-4" />
+            </span>
+            <p className="text-xs leading-snug text-slate-700">
               Layar terkunci dalam{" "}
-              <strong className="tabular-nums font-bold text-amber-300">
+              <strong className="tabular-nums font-bold text-amber-700">
                 {secondsLeft}
               </strong>{" "}
               detik. Gerakkan kursor atau ketuk layar untuk tetap aktif.
@@ -266,7 +341,11 @@ export default function IdleLockScreen() {
                     {user?.nama || user?.username}
                   </p>
                   <p className="truncate text-xs text-slate-500">
-                    {user?.role === "piket" ? "Guru Piket" : "Administrator"}
+                    {user?.role === "piket"
+                      ? "Guru Piket"
+                      : user?.role === "perpus"
+                        ? "Petugas Perpustakaan"
+                        : "Administrator"}
                   </p>
                 </div>
               </div>
@@ -319,6 +398,28 @@ export default function IdleLockScreen() {
                     </button>
                   </div>
                 </div>
+                {requires2fa && (
+                  <div>
+                    <label
+                      htmlFor="unlock-totp"
+                      className="mb-1 block text-xs font-bold text-slate-700"
+                    >
+                      Kode 2FA Authenticator (6 digit)
+                    </label>
+                    <input
+                      id="unlock-totp"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="123456"
+                      value={totpCode}
+                      onChange={(e) =>
+                        setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                      }
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm tracking-widest focus:border-blue-600 focus:outline-hidden focus:ring-2 focus:ring-blue-600/20"
+                    />
+                  </div>
+                )}
                 <Button
                   type="submit"
                   variant="primary"

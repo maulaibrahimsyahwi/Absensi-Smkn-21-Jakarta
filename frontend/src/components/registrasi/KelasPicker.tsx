@@ -1,12 +1,9 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { GraduationCap } from "lucide-react";
 import CustomDropdown, { DropdownGroup } from "../CustomDropdown";
-import {
-  DAFTAR_KELAS_SMKN21,
-  KELAS_GROUPS_DROPDOWN,
-} from "../../constants/schoolData";
 import { INPUT_CLASS } from "../ui/Field";
 import { isValidKelas, normalizeKelas } from "../../utils/kelas";
+import { useKelasList } from "../../hooks/useKelasList";
 import { Siswa } from "../../types/siswa";
 
 export interface KelasPickerProps {
@@ -26,36 +23,30 @@ export default function KelasPicker({
   disabled,
   resetKey,
 }: KelasPickerProps) {
+  const { daftarKelas, kelasGroupsDropdown } = useKelasList();
   const [custom, setCustom] = useState(false);
 
   useEffect(() => {
-    setCustom(Boolean(value) && !DAFTAR_KELAS_SMKN21.includes(value));
+    setCustom(Boolean(value) && !daftarKelas.includes(value));
   }, [resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const available = useMemo<DropdownGroup[]>(() => {
-    const known = new Set<string>(DAFTAR_KELAS_SMKN21);
+    const known = new Set<string>(daftarKelas);
     const extra = Array.from(
-      new Set(
-        siswaList.map((s) => s.kelas).filter((k) => k && !known.has(k)),
-      ),
+      new Set(siswaList.map((s) => s.kelas).filter((k) => k && !known.has(k))),
     ).sort();
-    const out: DropdownGroup[] = [...(groups || KELAS_GROUPS_DROPDOWN)];
+    const out: DropdownGroup[] = [...(groups || kelasGroupsDropdown)];
     if (extra.length) {
       out.push({
         group: "Kelas tambahan terdaftar",
         badge: "AKTIF",
-        badgeClass: "bg-indigo-100 text-indigo-800 border-indigo-200",
+        badgeClass: "bg-blue-100 text-blue-800 border-blue-200",
         options: extra.map((k) => ({ value: k, label: k })),
       });
     }
-    out.push({
-      group: "Opsi tambahan",
-      badge: "+",
-      badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
-      options: [{ value: "__CUSTOM__", label: "+ Kelas baru..." }],
-    });
+
     return out;
-  }, [groups, siswaList]);
+  }, [groups, kelasGroupsDropdown, daftarKelas, siswaList]);
 
   const invalid = custom && value !== "" && !isValidKelas(value);
 

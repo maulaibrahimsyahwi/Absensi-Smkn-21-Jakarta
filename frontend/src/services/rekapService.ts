@@ -32,6 +32,9 @@ export const rekapService = {
 
   getPerpus: <T = any[]>(p: RekapParams = {}, signal?: AbortSignal) =>
     get<T>("/rekap/perpus", p, signal),
+
+  getPerpusStatistik: <T = any>(p: RekapParams = {}, signal?: AbortSignal) =>
+    get<T>("/rekap/perpus/statistik", p, signal),
 };
 
 export default rekapService;

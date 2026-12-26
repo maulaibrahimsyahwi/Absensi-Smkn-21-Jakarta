@@ -51,7 +51,7 @@ export default function ModalKonfirmasiHapus({
           <button
             type="button"
             onClick={onConfirm}
-            className="px-4 py-2 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
           >
             Hapus
           </button>

@@ -29,6 +29,8 @@ class RealtimeBus {
   lastModules: Record<string, number>;
   pulseTimer: ReturnType<typeof setTimeout> | null = null;
   isPolling: boolean;
+  pendingImmediateCheck = false;
+  lastFocusCheckAt = 0;
   failures = 0;
   seen: string[] = [];
 
@@ -81,11 +83,27 @@ class RealtimeBus {
 
   initVisibilityListener(): void {
     if (typeof document === "undefined") return;
+    const triggerImmediateCheck = () => {
+      if (this.subscribers.size === 0) return;
+      const now = Date.now();
+      if (now - this.lastFocusCheckAt < 400) return;
+      this.lastFocusCheckAt = now;
+      if (this.isPolling) {
+        this.pendingImmediateCheck = true;
+        return;
+      }
+      this.checkPulse().finally(() => this.schedule());
+    };
+
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && this.subscribers.size) {
-        this.checkPulse().finally(() => this.schedule());
+      if (!document.hidden) {
+        triggerImmediateCheck();
       }
     });
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", triggerImmediateCheck);
+    }
   }
 
   private delay(): number {
@@ -125,7 +143,9 @@ class RealtimeBus {
     this.isPolling = true;
 
     try {
-      const res = await api.get("/realtime/pulse");
+      const res = await api.get("/realtime/pulse", {
+        params: { _t: Date.now() },
+      });
       this.failures = 0;
       if (res.data && res.data.success) {
         const { version, modules } = res.data;
@@ -162,6 +182,10 @@ class RealtimeBus {
       this.failures = Math.min(this.failures + 1, 4);
     } finally {
       this.isPolling = false;
+      if (this.pendingImmediateCheck && this.subscribers.size > 0) {
+        this.pendingImmediateCheck = false;
+        this.checkPulse().finally(() => this.schedule());
+      }
     }
   }
 

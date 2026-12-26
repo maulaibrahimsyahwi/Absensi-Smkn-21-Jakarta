@@ -1,13 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  CheckCircle2,
-  Clock,
-  RefreshCw,
-  User,
-  WifiOff,
-  Wifi,
-  AlertTriangle,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import Sheet, { SheetBody, SheetFooter, SheetHeader } from "../ui/Sheet";
 import Button from "../ui/Button";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
@@ -73,8 +65,7 @@ export default function OfflineQueueModal({
       } else {
         setStatus({
           type: "error",
-          message:
-            res.message || res.error || "Gagal menyinkronkan ke server.",
+          message: res.message || res.error || "Gagal menyinkronkan ke server.",
         });
       }
     } catch {
@@ -108,45 +99,31 @@ export default function OfflineQueueModal({
         onClose={onClose}
       />
       <SheetBody>
-        <div
-          className={`mb-3 flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold ${
-            online
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-800"
-          }`}
-        >
-          {online ? (
-            <Wifi className="h-4 w-4" />
-          ) : (
-            <WifiOff className="h-4 w-4" />
-          )}
-          <span>
-            {online ? "Online, siap disinkronkan" : "Offline, menunggu jaringan"}
-          </span>
-        </div>
+        <p className="mb-4 flex items-center gap-2 text-xs text-slate-600">
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              online ? "bg-emerald-500" : "bg-rose-500"
+            }`}
+          />
+          {online ? "Online, siap disinkronkan" : "Offline, menunggu jaringan"}
+        </p>
 
         {status && (
           <div
             role="status"
-            className={`mb-3 flex items-start gap-2 rounded-xl border p-3 text-xs ${
+            className={`mb-4 border-l-2 py-1 pl-3 text-sm ${
               status.type === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : "border-rose-200 bg-rose-50 text-rose-800"
+                ? "border-emerald-500 text-slate-700"
+                : "border-rose-500 text-rose-700"
             }`}
           >
-            {status.type === "success" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-            )}
-            <span>{status.message}</span>
+            {status.message}
           </div>
         )}
 
         {queue.length === 0 ? (
           <div className="py-12 text-center">
-            <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-emerald-500/50" />
-            <p className="text-sm font-semibold text-slate-700">
+            <p className="text-sm font-medium text-slate-900">
               Semua presensi sudah tersinkron
             </p>
             <p className="mx-auto mt-1 max-w-xs text-xs text-slate-500">
@@ -155,24 +132,36 @@ export default function OfflineQueueModal({
           </div>
         ) : (
           <>
-            <ul className="space-y-2 list-none p-0 m-0">
+            <ul className="m-0 list-none divide-y divide-slate-100 border-y border-slate-200 p-0">
               {queue.map((item, idx) => (
                 <li
                   key={item.id || idx}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3"
+                  className="flex items-center justify-between gap-3 py-3"
                 >
                   <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 truncate text-sm font-bold text-slate-900">
-                      <User className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                      {item.nama || (item.mode === "kiosk" ? "Presensi Wajah Kiosk" : `Presensi Siswa (${item.expected_siswa_id || "Mandiri"})`)}
+                    <p className="truncate text-sm font-medium text-slate-900">
+                      {item.nama ||
+                        (item.mode === "kiosk"
+                          ? "Presensi Wajah Kiosk"
+                          : `Presensi Siswa (${item.expected_siswa_id || "Mandiri"})`)}
                     </p>
-                    <p className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
-                      {item.nis ? <span className="font-mono">{item.nis}</span> : null}
-                      <Clock className="h-3 w-3" />
-                      {item.waktu || (item.captured_at ? new Date(item.captured_at).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta" }) : "-")}
+                    <p className="mt-0.5 flex items-center gap-2 text-xs tabular-nums text-slate-500">
+                      {item.nis ? (
+                        <span className="font-mono">{item.nis}</span>
+                      ) : null}
+                      <span>
+                        {item.waktu ||
+                          (item.captured_at
+                            ? new Date(item.captured_at).toLocaleTimeString(
+                                "id-ID",
+                                { timeZone: "Asia/Jakarta" },
+                              )
+                            : "-")}
+                      </span>
                     </p>
                   </div>
-                  <span className="shrink-0 rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
+                  <span className="flex shrink-0 items-center gap-1.5 text-xs text-slate-600">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                     {item.status || "Antrean Darurat"}
                   </span>
                 </li>
@@ -182,7 +171,7 @@ export default function OfflineQueueModal({
               type="button"
               onClick={() => setConfirmClear(true)}
               disabled={syncing}
-              className="mt-4 min-h-10 text-xs font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+              className="mt-4 min-h-10 cursor-pointer text-xs text-slate-500 underline decoration-slate-300 underline-offset-4 transition-colors hover:text-rose-600 hover:decoration-rose-300 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Kosongkan antrean
             </button>
@@ -191,13 +180,15 @@ export default function OfflineQueueModal({
       </SheetBody>
 
       {confirmClear ? (
-        <div className="space-y-2 border-t border-rose-100 bg-rose-50 px-5 py-3">
-          <p className="text-sm font-semibold text-rose-900">
-            Hapus {queue.length} presensi yang belum terkirim?
-          </p>
-          <p className="text-xs text-rose-700">
-            Data ini hanya ada di perangkat ini dan tidak bisa dipulihkan.
-          </p>
+        <div className="space-y-3 border-t border-slate-200 bg-white px-5 py-4">
+          <div>
+            <p className="text-sm font-medium text-slate-900">
+              Hapus {queue.length} presensi yang belum terkirim?
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Data ini hanya ada di perangkat ini dan tidak bisa dipulihkan.
+            </p>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => setConfirmClear(false)}>
               Batal

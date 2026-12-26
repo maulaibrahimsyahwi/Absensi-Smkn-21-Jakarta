@@ -190,8 +190,10 @@ export function detectMockGps(
     }
   }
 
-  // 2. Heuristik Zero-Drift (Koordinat Beku)
-  if (prevPos && prevPos.latitude && prevPos.longitude) {
+  // 2. Heuristik Zero-Drift (Koordinat Beku) — hanya berlaku untuk fix GPS presisi tinggi (< 15m).
+  // Fix jaringan Wi-Fi / menara seluler / gedung perkantoran memang bersifat statis sehingga wajar identik.
+  const isPreciseFix = accuracy === undefined || accuracy === null || accuracy < 15.0;
+  if (isPreciseFix && prevPos && prevPos.latitude && prevPos.longitude) {
     const timeDiff = Math.abs(
       (timestamp || Date.now()) - (prevPos.timestamp || 0),
     );
@@ -291,8 +293,9 @@ export function getCurrentLocation(options: PositionOptions = {}): Promise<GpsPo
       const prevPos = samples.length > 1 ? samples[0] : lastGpsSample;
       let mockCheck = detectMockGps(latest, prevPos);
 
-      // Multi-Sample Micro-Jitter & Zero-Drift Check
-      if (!mockCheck.isMock && samples.length >= 2) {
+      // Multi-Sample Micro-Jitter & Zero-Drift Check (Hanya untuk fix presisi tinggi accuracy < 15m)
+      const isPreciseFix = (latest.accuracy ?? 999) < 15.0;
+      if (!mockCheck.isMock && isPreciseFix && samples.length >= 2) {
         const s0 = samples[0];
         const sEnd = samples[samples.length - 1];
         const timeDiff = Math.abs((sEnd.timestamp || 0) - (s0.timestamp || 0));
@@ -352,7 +355,7 @@ export function getCurrentLocation(options: PositionOptions = {}): Promise<GpsPo
 
           // Cek instan jika akurasi jelas sintetis/invalid
           if (rawPos.accuracy !== undefined && rawPos.accuracy !== null) {
-            if (rawPos.accuracy <= 0 || (rawPos.accuracy > 0 && rawPos.accuracy < 1.8)) {
+            if (rawPos.accuracy <= 0 || (rawPos.accuracy > 0 && rawPos.accuracy < 0.5)) {
               finish();
               return;
             }

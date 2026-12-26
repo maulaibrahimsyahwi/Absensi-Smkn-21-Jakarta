@@ -102,8 +102,20 @@ export interface WebcamRefLike {
   video?: HTMLVideoElement | null;
 }
 
+/** Lebar & kualitas frame untuk polling liveness. 320px membuat patch mata hanya ~10-15 px sehingga skor
+ * keterbukaan mata tidak stabil; 480px menaikkan detail tanpa membuat payload terlalu besar (~30-45 KB). */
+export const LIVENESS_FRAME_WIDTH = 480;
+export const LIVENESS_FRAME_QUALITY = 0.8;
+const LIVENESS_REQUEST_TIMEOUT_MS = 4000;
+/** Pesan petunjuk ditahan minimal selama ini agar tidak berkedip-kedip antar frame. */
+const HINT_HOLD_MS = 2500;
+/** Fallback karena server bermasalah (bukan karena offline murni) baru aktif setelah gagal berturut-turut selama ini. */
+const SERVER_FAIL_MIN_COUNT = 3;
+const SERVER_FAIL_MIN_SPAN_MS = 3000;
+const OFFLINE_FALLBACK_DELAY_MS = 1200;
+
 /**
- * Mengompresi dan mengambil frame webcam ringan (320px) untuk inferensi cepat tanpa lag.
+ * Mengompresi dan mengambil frame webcam ringan untuk inferensi cepat tanpa lag.
  */
 export function getOptimizedWebcamFrame(
   webcamRef?: RefObject<WebcamRefLike | null> | { current: WebcamRefLike | null } | null,
@@ -125,27 +137,69 @@ export function getOptimizedWebcamFrame(
   return canvas.toDataURL("image/jpeg", quality);
 }
 
+export type LivenessHintKind = "glare" | "blur" | "mismatch" | "server" | "offline";
+
+export interface LivenessHint {
+  kind: LivenessHintKind;
+  message: string;
+}
+
 export interface UseLivenessDetectorProps {
   webcamRef: RefObject<WebcamRefLike | null> | { current: WebcamRefLike | null } | null;
   isActive?: boolean;
   onLiveVerified?: (token?: string | null) => void;
   pollIntervalMs?: number;
+  /**
+   * Boleh memakai fallback offline (token palsu `OFFLINE_FALLBACK_TOKEN`) saat benar-benar offline atau
+   * server tidak merespons. Set false bila rekaman offline TIDAK akan diterima server (mis. siswa mandiri
+   * di luar Mode Darurat), supaya siswa tidak mengira presensinya tercatat.
+   */
+  allowOfflineFallback?: boolean;
+}
+
+/** Terjemahkan respons /detect_liveness menjadi petunjuk untuk pengguna (null bila tidak ada masalah). */
+function deriveHint(data: Record<string, unknown>): LivenessHint | null {
+  const eye = String(data.eye_state ?? "");
+  if (data.is_spoof === true || eye === "SPOOF_SCREEN_GLARE") {
+    return {
+      kind: "glare",
+      message: "Wajah terlalu silau. Geser dari cahaya yang menyorot langsung ke wajah.",
+    };
+  }
+  if (eye === "MOTION_BLUR") {
+    return {
+      kind: "blur",
+      message: "Gambar kurang tajam. Tahan kepala diam dan bersihkan lensa kamera.",
+    };
+  }
+  if (data.liveness_verified === false) {
+    const msg = typeof data.message === "string" && data.message ? data.message : "";
+    return {
+      kind: "mismatch",
+      message: msg || "Verifikasi wajah belum berhasil. Coba berkedip sekali lagi.",
+    };
+  }
+  return null;
 }
 
 /**
- * Custom Hook untuk Liveness Detection adaptif (deteksi kedipan mata alami).
+ * Custom Hook untuk Liveness Detection (deteksi kedipan mata alami).
+ * Server adalah satu-satunya sumber kebenaran status mata dan penyelesaian siklus kedip;
+ * hook ini hanya meneruskan hasilnya ke UI dan menyajikan petunjuk bila server menolak frame.
  */
 export function useLivenessDetector({
   webcamRef,
   isActive = true,
   onLiveVerified,
   pollIntervalMs = 250,
+  allowOfflineFallback = true,
 }: UseLivenessDetectorProps) {
   const [isFaceDetected, setIsFaceDetected] = useState<boolean>(false);
   const [eyeState, setEyeState] = useState<"UNKNOWN" | "OPEN" | "CLOSED">("UNKNOWN");
   const [isLiveVerified, setIsLiveVerified] = useState<boolean>(false);
   const [livenessToken, setLivenessToken] = useState<string | null>(null);
   const [isOfflineFallback, setIsOfflineFallback] = useState<boolean>(false);
+  const [livenessHint, setLivenessHint] = useState<LivenessHint | null>(null);
 
   const onVerifiedRef = useRef(onLiveVerified);
   useEffect(() => {
@@ -156,19 +210,73 @@ export function useLivenessDetector({
   useEffect(() => {
     isActiveRef.current = isActive;
   });
-
-  const blinkCycleRef = useRef<{ hasBeenOpen: boolean; hasClosed: boolean }>({
-    hasBeenOpen: false,
-    hasClosed: false,
+  const allowFallbackRef = useRef(allowOfflineFallback);
+  useEffect(() => {
+    allowFallbackRef.current = allowOfflineFallback;
   });
-  const baselineOpenScoreRef = useRef<number | null>(null);
-  const openSamplesRef = useRef<number[]>([]);
+
   const isCheckingRef = useRef<boolean>(false);
   const noFaceCountRef = useRef<number>(0);
   const livenessTokenRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const networkFailCountRef = useRef<number>(0);
+  const firstFailAtRef = useRef<number>(0);
+  const hintAtRef = useRef<number>(0);
   const offlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Alasan fallback aktif: "offline" (tanpa jaringan) atau "server" (online tetapi server tidak merespons)
+  const fallbackReasonRef = useRef<"offline" | "server" | null>(null);
+
+  const showHint = useCallback((hint: LivenessHint) => {
+    hintAtRef.current = Date.now();
+    setLivenessHint((prev) =>
+      prev && prev.kind === hint.kind && prev.message === hint.message ? prev : hint,
+    );
+  }, []);
+
+  /** Hapus petunjuk hanya setelah ditahan cukup lama (hindari berkedip-kedip). */
+  const releaseHint = useCallback(() => {
+    if (Date.now() - hintAtRef.current >= HINT_HOLD_MS) {
+      setLivenessHint((prev) => (prev ? null : prev));
+    }
+  }, []);
+
+  const clearOfflineTimer = useCallback(() => {
+    if (offlineTimerRef.current) {
+      clearTimeout(offlineTimerRef.current);
+      offlineTimerRef.current = null;
+    }
+  }, []);
+
+  const stopOfflineFallback = useCallback(() => {
+    fallbackReasonRef.current = null;
+    clearOfflineTimer();
+    setIsOfflineFallback(false);
+  }, [clearOfflineTimer]);
+
+  const startOfflineFallback = useCallback((reason: "offline" | "server") => {
+    fallbackReasonRef.current = reason;
+    setIsOfflineFallback(true);
+    setIsFaceDetected(true);
+    setEyeState("OPEN");
+    setLivenessHint(null);
+    if (!offlineTimerRef.current && !isLiveVerifiedRef.current) {
+      offlineTimerRef.current = setTimeout(() => {
+        offlineTimerRef.current = null;
+        if (
+          !isLiveVerifiedRef.current &&
+          isActiveRef.current &&
+          allowFallbackRef.current
+        ) {
+          const fallbackToken = "OFFLINE_FALLBACK_TOKEN";
+          livenessTokenRef.current = fallbackToken;
+          setLivenessToken(fallbackToken);
+          isLiveVerifiedRef.current = true;
+          setIsLiveVerified(true);
+          onVerifiedRef.current?.(fallbackToken);
+        }
+      }, OFFLINE_FALLBACK_DELAY_MS);
+    }
+  }, []);
 
   const checkLivenessFrame = useCallback(async () => {
     if (
@@ -180,28 +288,30 @@ export function useLivenessDetector({
     )
       return;
 
-    // Deteksi Mode Offline: Jika koneksi mati atau server gagal berturut-turut, jalankan offline fallback
+    // Offline murni (tidak ada jaringan sama sekali)
     const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
-    if (isOffline || networkFailCountRef.current >= 2) {
-      setIsOfflineFallback(true);
-      setIsFaceDetected(true);
-      setEyeState("OPEN");
-      if (!offlineTimerRef.current && !isLiveVerifiedRef.current) {
-        offlineTimerRef.current = setTimeout(() => {
-          if (!isLiveVerifiedRef.current && isActiveRef.current) {
-            const fallbackToken = "OFFLINE_FALLBACK_TOKEN";
-            livenessTokenRef.current = fallbackToken;
-            setLivenessToken(fallbackToken);
-            isLiveVerifiedRef.current = true;
-            setIsLiveVerified(true);
-            onVerifiedRef.current?.(fallbackToken);
-          }
-        }, 1200);
+    if (isOffline) {
+      if (allowFallbackRef.current) {
+        startOfflineFallback("offline");
+      } else {
+        setIsFaceDetected(false);
+        setEyeState("UNKNOWN");
+        showHint({
+          kind: "offline",
+          message: "Tidak ada koneksi internet. Presensi mandiri belum bisa dicatat, hubungi guru piket.",
+        });
       }
       return;
     }
 
-    const frameData = getOptimizedWebcamFrame(webcamRef, 320, 0.65);
+    // Jaringan kembali: batalkan fallback "offline" yang sedang menunggu
+    if (fallbackReasonRef.current === "offline") stopOfflineFallback();
+
+    const frameData = getOptimizedWebcamFrame(
+      webcamRef,
+      LIVENESS_FRAME_WIDTH,
+      LIVENESS_FRAME_QUALITY,
+    );
     if (!frameData) return;
 
     // Batalkan request sebelumnya jika server belum selesai merespons
@@ -215,102 +325,80 @@ export function useLivenessDetector({
       const res = await api.post(
         "/detect_liveness",
         { image: frameData },
-        { timeout: 2500, signal: abortControllerRef.current.signal },
+        {
+          timeout: LIVENESS_REQUEST_TIMEOUT_MS,
+          signal: abortControllerRef.current.signal,
+        },
       );
-      const data = res.data;
+      const data = (res.data || {}) as Record<string, unknown>;
 
       // Jaringan sehat, reset counter kegagalan
       networkFailCountRef.current = 0;
-      setIsOfflineFallback(false);
-
-      // Simpan token verifikasi jika server telah memvalidasi kedipan aktif
-      if (data.liveness_token) {
-        livenessTokenRef.current = data.liveness_token;
-        setLivenessToken(data.liveness_token);
-      }
+      firstFailAtRef.current = 0;
+      if (fallbackReasonRef.current) stopOfflineFallback();
 
       if (!data.face_detected) {
         setIsFaceDetected(false);
         setEyeState("UNKNOWN");
-        blinkCycleRef.current = { hasBeenOpen: false, hasClosed: false };
-        baselineOpenScoreRef.current = null;
-        openSamplesRef.current = [];
         noFaceCountRef.current += 1;
+        releaseHint();
         return;
       }
 
       noFaceCountRef.current = 0;
       setIsFaceDetected(true);
-      const score = Number(data.openness_score || 0);
 
-      const isClosedAbs = data.eye_state === "CLOSED" || score < 11.5;
-      const isClosedRel =
-        baselineOpenScoreRef.current !== null &&
-        score < baselineOpenScoreRef.current * 0.72;
-      const isEyeClosed = isClosedAbs || isClosedRel;
-
-      const isOpenAbs = data.eye_state === "OPEN" && score >= 11.5;
-      const isOpenRel =
-        baselineOpenScoreRef.current !== null &&
-        score >= baselineOpenScoreRef.current * 0.85;
-      const isEyeOpen = isOpenAbs || isOpenRel;
-
-      if (isEyeOpen && !isEyeClosed) {
+      // Server telah memvalidasi siklus OPEN -> CLOSED -> OPEN (dan identitas siswa) dan menerbitkan token.
+      if (typeof data.liveness_token === "string" && data.liveness_token) {
+        livenessTokenRef.current = data.liveness_token;
+        setLivenessToken(data.liveness_token);
+        setLivenessHint(null);
         setEyeState("OPEN");
-        if (openSamplesRef.current.length < 6) {
-          openSamplesRef.current.push(score);
-          const sum = openSamplesRef.current.reduce((a, b) => a + b, 0);
-          baselineOpenScoreRef.current = sum / openSamplesRef.current.length;
-        }
+        isLiveVerifiedRef.current = true;
+        setIsLiveVerified(true);
+        onVerifiedRef.current?.(data.liveness_token);
+        return;
+      }
 
-        if (!blinkCycleRef.current.hasBeenOpen) {
-          blinkCycleRef.current.hasBeenOpen = true;
-        } else if (
-          blinkCycleRef.current.hasBeenOpen &&
-          blinkCycleRef.current.hasClosed
-        ) {
-          // Siklus Kedipan Berhasil: OPEN -> CLOSED -> OPEN
-          // Pastikan callback verifikasi hanya dipicu saat token liveness resmi dari server sudah tersedia
-          const verifiedToken = data.liveness_token || livenessTokenRef.current;
-          if (verifiedToken) {
-            isLiveVerifiedRef.current = true;
-            setIsLiveVerified(true);
-            onVerifiedRef.current?.(verifiedToken);
-          }
-        }
-      } else if (isEyeClosed) {
-        setEyeState("CLOSED");
-        if (blinkCycleRef.current.hasBeenOpen) {
-          blinkCycleRef.current.hasClosed = true;
-        }
+      // Status mata murni dari server. SPOOF_SCREEN_GLARE / MOTION_BLUR bukan "mata terpejam".
+      const serverEye = String(data.eye_state ?? "UNKNOWN");
+      setEyeState(
+        serverEye === "OPEN" ? "OPEN" : serverEye === "CLOSED" ? "CLOSED" : "UNKNOWN",
+      );
+
+      const hint = deriveHint(data);
+      if (hint) {
+        showHint(hint);
+      } else {
+        releaseHint();
       }
     } catch (err: unknown) {
       const errorName = (err as { name?: string })?.name;
       if (errorName !== "CanceledError" && errorName !== "AbortError") {
+        const now = Date.now();
+        if (networkFailCountRef.current === 0) firstFailAtRef.current = now;
         networkFailCountRef.current += 1;
-        if (networkFailCountRef.current >= 2) {
-          // Masuk ke Mode Offline Fallback setelah 2x kegagalan jaringan/server
-          setIsOfflineFallback(true);
-          setIsFaceDetected(true);
-          setEyeState("OPEN");
-          if (!offlineTimerRef.current && !isLiveVerifiedRef.current) {
-            offlineTimerRef.current = setTimeout(() => {
-              if (!isLiveVerifiedRef.current && isActiveRef.current) {
-                const fallbackToken = "OFFLINE_FALLBACK_TOKEN";
-                livenessTokenRef.current = fallbackToken;
-                setLivenessToken(fallbackToken);
-                isLiveVerifiedRef.current = true;
-                setIsLiveVerified(true);
-                onVerifiedRef.current?.(fallbackToken);
-              }
-            }, 1200);
+
+        const failedLongEnough =
+          networkFailCountRef.current >= SERVER_FAIL_MIN_COUNT &&
+          now - firstFailAtRef.current >= SERVER_FAIL_MIN_SPAN_MS;
+        if (failedLongEnough) {
+          if (allowFallbackRef.current) {
+            startOfflineFallback("server");
+          } else {
+            setIsFaceDetected(false);
+            setEyeState("UNKNOWN");
+            showHint({
+              kind: "server",
+              message: "Server belum merespons. Mencoba lagi, tetap di depan kamera.",
+            });
           }
         }
       }
     } finally {
       isCheckingRef.current = false;
     }
-  }, [webcamRef]);
+  }, [webcamRef, startOfflineFallback, stopOfflineFallback, showHint, releaseHint]);
 
   // Polling terkendali berjarak aman & adaptif
   useEffect(() => {
@@ -321,6 +409,7 @@ export function useLivenessDetector({
       if (!isLiveVerified) {
         setIsFaceDetected(false);
         setEyeState("UNKNOWN");
+        setLivenessHint(null);
         noFaceCountRef.current = 0;
       }
       return;
@@ -352,35 +441,28 @@ export function useLivenessDetector({
     return () => {
       isMounted = false;
       abortControllerRef.current?.abort();
-      if (offlineTimerRef.current) {
-        clearTimeout(offlineTimerRef.current);
-        offlineTimerRef.current = null;
-      }
+      clearOfflineTimer();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (timerId) clearTimeout(timerId);
     };
-  }, [isActive, isLiveVerified, checkLivenessFrame, pollIntervalMs]);
+  }, [isActive, isLiveVerified, checkLivenessFrame, pollIntervalMs, clearOfflineTimer]);
 
   const resetLiveness = useCallback(() => {
     isLiveVerifiedRef.current = false;
     abortControllerRef.current?.abort();
-    if (offlineTimerRef.current) {
-      clearTimeout(offlineTimerRef.current);
-      offlineTimerRef.current = null;
-    }
+    stopOfflineFallback();
     networkFailCountRef.current = 0;
-    setIsOfflineFallback(false);
+    firstFailAtRef.current = 0;
+    hintAtRef.current = 0;
     noFaceCountRef.current = 0;
     setIsLiveVerified(false);
     setIsFaceDetected(false);
     setEyeState("UNKNOWN");
     setLivenessToken(null);
+    setLivenessHint(null);
     livenessTokenRef.current = null;
-    blinkCycleRef.current = { hasBeenOpen: false, hasClosed: false };
-    baselineOpenScoreRef.current = null;
-    openSamplesRef.current = [];
     isCheckingRef.current = false;
-  }, []);
+  }, [stopOfflineFallback]);
 
   return {
     isFaceDetected,
@@ -388,6 +470,7 @@ export function useLivenessDetector({
     isLiveVerified,
     livenessToken,
     isOfflineFallback,
+    livenessHint,
     resetLiveness,
   };
 }

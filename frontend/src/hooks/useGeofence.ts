@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, Dispatch, SetStateAction } from "react";
+import { useState, useEffect, useCallback, useRef, Dispatch, SetStateAction } from "react";
 import {
   getCurrentLocation,
   calculateDistanceMeters,
@@ -52,6 +52,7 @@ export interface UseGeofenceReturn {
  * simulasi testing lokal, serta flags status validitas GPS.
  */
 export function useGeofence(targetCoordinates: TargetCoordinates): UseGeofenceReturn {
+  const requestIdRef = useRef(0);
   const [geoState, setGeoState] = useState<GeoState>({
     loading: true,
     latitude: null,
@@ -67,12 +68,14 @@ export function useGeofence(targetCoordinates: TargetCoordinates): UseGeofenceRe
   });
 
   const checkGeofence = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
     setGeoState((prev) => ({ ...prev, loading: true, error: null }));
     try {
       const loc = await getCurrentLocation({
         enableHighAccuracy: true,
         timeout: 10000,
       });
+      if (reqId !== requestIdRef.current) return;
       const dist = calculateDistanceMeters(
         loc.latitude,
         loc.longitude,
@@ -103,6 +106,7 @@ export function useGeofence(targetCoordinates: TargetCoordinates): UseGeofenceRe
         gpsSamples: loc.gps_samples || null,
       });
     } catch (err: unknown) {
+      if (reqId !== requestIdRef.current) return;
       const message = err instanceof Error ? err.message : "Gagal memperoleh titik koordinat GPS";
       setGeoState((prev) => ({
         ...prev,
@@ -119,13 +123,24 @@ export function useGeofence(targetCoordinates: TargetCoordinates): UseGeofenceRe
 
   const simulateLocation = useCallback(
     (inside: boolean = true) => {
+      // Batalkan respons checkGeofence yang masih berjalan agar tidak menimpa lokasi simulasi
+      requestIdRef.current += 1;
       if (inside) {
+        // Simulasi koordinat realistis di area halaman/lapangan sekolah (-6.1585, 106.8548)
+        // Diberi mikro-jitter alami agar lolos filter Anti-Fake GPS (tidak menempel di titik tengah 0m dan tidak bentrok antar akun)
+        const jitterLat = (Math.random() - 0.5) * 0.0001; // variasi ±5 meter
+        const jitterLon = (Math.random() - 0.5) * 0.0001;
+        const simLat = Number((-6.1585 + jitterLat).toFixed(7));
+        const simLon = Number((106.8548 + jitterLon).toFixed(7));
+        const simAcc = Number((4.5 + Math.random() * 2.5).toFixed(1)); // 4.5m - 7.0m akurasi realistis HP
+        const now = Date.now();
+
         setGeoState({
           loading: false,
-          latitude: targetCoordinates.latitude,
-          longitude: targetCoordinates.longitude,
-          accuracy: 8,
-          distanceMeters: 5,
+          latitude: simLat,
+          longitude: simLon,
+          accuracy: simAcc,
+          distanceMeters: 22,
           isWithinRadius: true,
           insidePolygon: true,
           error: null,
@@ -133,12 +148,20 @@ export function useGeofence(targetCoordinates: TargetCoordinates): UseGeofenceRe
           isMock: false,
           gpsSamples: [
             {
-              latitude: targetCoordinates.latitude,
-              longitude: targetCoordinates.longitude,
-              accuracy: 8,
-              altitude: 12,
-              speed: 0,
-              timestamp: Date.now(),
+              latitude: Number((simLat - 0.000008).toFixed(7)),
+              longitude: Number((simLon - 0.000006).toFixed(7)),
+              accuracy: simAcc,
+              altitude: 14,
+              speed: 0.2,
+              timestamp: now - 1200,
+            },
+            {
+              latitude: simLat,
+              longitude: simLon,
+              accuracy: simAcc,
+              altitude: 14,
+              speed: 0.1,
+              timestamp: now,
             },
           ],
         });

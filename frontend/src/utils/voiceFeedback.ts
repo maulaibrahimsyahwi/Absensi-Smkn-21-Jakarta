@@ -67,16 +67,29 @@ export function speakAttendanceSuccess(
 ): void {
   const cleanName = nama ? nama.split(" ")[0] : "Siswa";
   if (status.includes("Terlambat")) {
-    speakIndonesian(`Presensi tercatat terlambat. Selamat pagi, ${cleanName}`);
+    speakIndonesian(
+      `Presensi tercatat terlambat. Selamat pagi, ${cleanName}`,
+      true,
+    );
   } else if (status.includes("Dispensasi Medis")) {
     speakIndonesian(
       `Dispensasi medis terverifikasi. Presensi berhasil, selamat pagi ${cleanName}.`,
+      true,
     );
   } else {
     speakIndonesian(
       `Presensi berhasil. Selamat pagi, ${cleanName}. Anda tercatat ${status}.`,
+      true,
     );
   }
+}
+
+/**
+ * Konfirmasi Siswa Sudah Tercatat Hadir Hari Ini (HTTP 409)
+ */
+export function speakAlreadyAttended(nama?: string | null): void {
+  const cleanName = nama ? nama.split(" ")[0] : "Siswa";
+  speakIndonesian(`${cleanName} sudah tercatat hadir hari ini.`, true);
 }
 
 /**
@@ -90,11 +103,13 @@ export function speakProxyWarning(): void {
 }
 
 /**
- * Peringatan Wajah Tidak Cocok
+ * Peringatan Wajah Tidak Cocok / Belum Dikenali
  */
-export function speakMismatchWarning(): void {
+export function speakMismatchWarning(isPersonalAccount = true): void {
   speakIndonesian(
-    "Wajah tidak cocok dengan akun. Silakan coba lagi dengan pencahayaan cukup.",
+    isPersonalAccount
+      ? "Wajah tidak cocok dengan akun. Silakan coba lagi dengan pencahayaan cukup."
+      : "Wajah belum dikenali. Silakan posisikan wajah menghadap kamera dengan pencahayaan cukup.",
     true,
   );
 }

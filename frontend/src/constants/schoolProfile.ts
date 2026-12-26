@@ -18,7 +18,8 @@ export const SCHOOL_PROFILE = {
   nomorDokumen: "SMKN21/PDP-BIO/2026/01",
   berlaku: "Tahun Ajaran 2026/2027",
   kontak: "Tata Usaha (smknegeri21jakarta@gmail.com / (021) 4246513)",
-  masaHapus: "365 hari setelah status siswa menjadi Alumni atau pindah sekolah",
+  masaHapus:
+    "3 bulan (90 hari) setelah status siswa menjadi Alumni atau pindah sekolah",
   kepsek: {
     nama: "Tuti Masrihani, S.Pd, M.M",
     nip: "196703311990032002",

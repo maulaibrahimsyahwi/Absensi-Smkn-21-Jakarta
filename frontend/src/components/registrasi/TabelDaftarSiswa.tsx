@@ -13,10 +13,13 @@ import {
   Activity,
   CheckCircle2,
   AlertTriangle,
+  RotateCcw,
   X,
 } from "lucide-react";
+import { UsersDuotoneIcon } from "../ui/ThemeIcons";
 import CustomDropdown from "../CustomDropdown";
 import { SkeletonTable } from "../common/Skeleton";
+import { useDelayedLoading } from "../../hooks/useDelayedLoading";
 import { Siswa } from "../../types/siswa";
 import SegmentedControl from "../ui/SegmentedControl";
 import ActionMenu, { ActionItem } from "../ui/ActionMenu";
@@ -50,6 +53,7 @@ export interface TabelDaftarSiswaProps {
   onLuluskanSelected: () => void;
   onLuluskanSingle: (s: Siswa) => void;
   onAktifkanSingle: (s: Siswa) => void;
+  onToggleKetuaKelas?: (s: Siswa) => void;
   onReRecord: (s: Siswa) => void;
   onEdit: (s: Siswa) => void;
   onDelete: (s: Siswa) => void;
@@ -85,6 +89,7 @@ export default function TabelDaftarSiswa({
   onLuluskanSelected,
   onLuluskanSingle,
   onAktifkanSingle,
+  onToggleKetuaKelas,
   onReRecord,
   onEdit,
   onDelete,
@@ -121,6 +126,7 @@ export default function TabelDaftarSiswa({
   }, [rows, sortKey, sortDir, limit]);
 
   const total = sorted.length;
+  const showTableSkeleton = useDelayedLoading(loading, siswaList.length > 0);
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const safePage = Math.min(page, totalPages);
   const start = (safePage - 1) * limit;
@@ -170,6 +176,29 @@ export default function TabelDaftarSiswa({
           onSelect: () => onLuluskanSingle(s),
         },
     {
+      key: "ketua",
+      group: "Status",
+      label: s.is_ketua_kelas
+        ? "Lepas Ketua / Wakil Kelas"
+        : "Jadikan Ketua / Wakil Kelas",
+      icon: (
+        <Users
+          className={`h-4 w-4 ${s.is_ketua_kelas ? "text-amber-600" : "text-blue-600"}`}
+        />
+      ),
+      hidden: !onToggleKetuaKelas || s.status === "Alumni",
+      onSelect: () => onToggleKetuaKelas?.(s),
+    },
+    {
+      key: "rerecord",
+      group: "Biometrik",
+      label: s.terdaftar
+        ? "Perbarui / rekam ulang wajah"
+        : "Rekam biometrik wajah",
+      icon: <Camera className="h-4 w-4 text-blue-600" />,
+      onSelect: () => onReRecord(s),
+    },
+    {
       key: "med",
       group: "Biometrik",
       label: "Dispensasi medis",
@@ -181,7 +210,7 @@ export default function TabelDaftarSiswa({
       key: "face",
       group: "Biometrik",
       label: "Reset biometrik wajah",
-      icon: <Camera className="h-4 w-4" />,
+      icon: <RotateCcw className="h-4 w-4 text-rose-500" />,
       hidden: !s.terdaftar,
       onSelect: () => onResetFace(s),
     },
@@ -219,16 +248,16 @@ export default function TabelDaftarSiswa({
   ];
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-4">
+    <div className="bg-white rounded-[22px] border border-white/95 shadow-[0_12px_32px_rgba(37,99,235,0.065),0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-6 space-y-4 min-w-0 overflow-hidden">
       {/* Header & Filter Bar */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-blue-600" />
-            <h2 className="text-base font-bold text-slate-900">
+          <div className="flex items-center gap-2.5">
+            <UsersDuotoneIcon className="w-5 h-5 shrink-0" />
+            <h2 className="text-base font-extrabold text-[#172554]">
               Daftar Siswa Terdaftar
             </h2>
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#EEF5FF] text-[#2563EB]">
               {total} siswa
             </span>
           </div>
@@ -274,30 +303,30 @@ export default function TabelDaftarSiswa({
           value={quick}
           onChange={setQuick}
           options={[
-            { value: "all", label: "Semua Data" },
+            { value: "all", label: "Semua" },
             {
               value: "no_face",
-              label: "Belum Ada Wajah",
+              label: "Tanpa Wajah",
               count: noFaceCount,
             },
             {
               value: "exempt",
-              label: "Dispensasi Medis",
+              label: "Dispensasi",
               count: exemptCount,
             },
           ]}
         />
 
         {/* Search & Kelas Filter */}
-        <div className="flex flex-col sm:flex-row gap-2 pt-1">
-          <div className="relative flex-1">
+        <div className="flex flex-col sm:flex-row gap-2 pt-1 min-w-0">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder="Cari berdasarkan nama atau NIS..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              className="h-11 w-full pl-9 pr-8 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
             />
             {searchTerm && (
               <button
@@ -348,12 +377,14 @@ export default function TabelDaftarSiswa({
       )}
 
       {/* Konten Daftar Siswa */}
-      {loading ? (
+      {showTableSkeleton ? (
         <SkeletonTable rows={8} cols={5} />
+      ) : loading && siswaList.length === 0 ? (
+        <div className="min-h-[240px]" />
       ) : pageRows.length === 0 ? (
-        <div className="text-center py-12 border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
-          <Users className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-          <p className="text-xs sm:text-sm font-semibold text-slate-700">
+        <div className="text-center py-12 border border-dashed border-[#DCE7FB] rounded-2xl bg-[#F5F9FF]/60">
+          <UsersDuotoneIcon className="w-11 h-11 mx-auto mb-2.5 opacity-90" />
+          <p className="text-xs sm:text-sm font-bold text-[#172554]">
             Tidak ada siswa ditemukan
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">
@@ -393,6 +424,11 @@ export default function TabelDaftarSiswa({
                         <span className="font-bold text-sm text-slate-900 truncate">
                           {s.nama}
                         </span>
+                        {s.is_ketua_kelas && s.status !== "Alumni" && (
+                          <span className="px-1.5 py-0.2 text-[10px] font-bold rounded bg-blue-50 text-blue-700 border border-blue-200">
+                            Ketua / Wakil
+                          </span>
+                        )}
                         {s.status === "Alumni" && (
                           <span className="px-1.5 py-0.2 text-[10px] font-bold rounded bg-slate-100 text-slate-600 border border-slate-200">
                             Alumni
@@ -431,7 +467,7 @@ export default function TabelDaftarSiswa({
                     </div>
                   </div>
 
-                  <div className="mt-2.5 flex items-center gap-2 border-t border-slate-100 pt-2.5">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
                     <Button
                       size="sm"
                       variant="outline"
@@ -462,10 +498,10 @@ export default function TabelDaftarSiswa({
           </div>
 
           {/* Tampilan Tabel untuk Layar Lebar (>= xl) */}
-          <div className="hidden xl:block overflow-x-auto rounded-xl border border-slate-200">
+          <div className="hidden xl:block overflow-x-auto rounded-xl border border-slate-200/80">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600">
+                <tr className="bg-[#F4F7FC] border-b border-slate-200 text-slate-600">
                   <th className="p-3 w-10 text-center">
                     <input
                       type="checkbox"
@@ -540,7 +576,14 @@ export default function TabelDaftarSiswa({
                         {s.nis}
                       </td>
                       <td className="p-3">
-                        <p className="font-bold text-slate-900">{s.nama}</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-bold text-slate-900">{s.nama}</p>
+                          {s.is_ketua_kelas && s.status !== "Alumni" && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                              Ketua / Wakil
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-slate-400">
                           {s.jenis_kelamin || "Laki-laki"}
                         </p>

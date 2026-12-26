@@ -26,8 +26,17 @@ export default function Field({
         {label} {required && <span className="text-rose-500">*</span>}
       </label>
       {children}
-      {hint && !error && <p className="text-xs text-slate-500 leading-relaxed">{hint}</p>}
-      {error && <p role="alert" className="text-xs font-medium text-rose-600 leading-relaxed">{error}</p>}
+      {hint && !error && (
+        <p className="text-xs text-slate-500 leading-relaxed">{hint}</p>
+      )}
+      {error && (
+        <p
+          role="alert"
+          className="text-xs font-medium text-rose-600 leading-relaxed"
+        >
+          {error}
+        </p>
+      )}
     </div>
   );
 }

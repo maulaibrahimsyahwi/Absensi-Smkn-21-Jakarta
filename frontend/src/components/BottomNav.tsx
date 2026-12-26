@@ -1,19 +1,16 @@
 import React, { useState, ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { User, MoreHorizontal, ChevronRight } from "lucide-react";
 import {
-  Home,
-  Camera,
-  FileText,
-  ShieldAlert,
-  ClipboardCheck,
-  BarChart3,
-  Users,
-  User,
-  BookOpen,
-  MailPen,
-  MoreHorizontal,
-  ChevronRight,
-} from "lucide-react";
+  HomeDuotoneIcon,
+  CameraFilledIcon,
+  DocPillIcon,
+  ShieldAlertPillIcon,
+  BarChartDuotoneIcon,
+  UsersDuotoneIcon,
+  BookOpenDuotoneIcon,
+  ClipboardQueueDuotoneIcon,
+} from "./ui/ThemeIcons";
 import { useAuth } from "../context/AuthContext";
 import ProfileModal from "./ProfileModal";
 import Sheet, { SheetHeader, SheetBody } from "./ui/Sheet";
@@ -31,9 +28,9 @@ export interface NavItem {
 
 /**
  * Komponen Bottom Navigation Bar Khusus Smartphone (HP) & Tablet (< 1024px / lg:hidden).
- * Memberikan pengalaman navigasi jempol yang ergonomis, cepat, dan mirip aplikasi mobile native.
+ * Menggunakan CSS Grid simetris agar seluruh kolom seimbang & sejajar di layar 320px hingga 1023px.
  */
-export default function BottomNav() {
+export default function BottomNav(): React.JSX.Element | null {
   const location = useLocation();
   const { user, role, isAuthenticated, isSiswa, isPiket, isAdmin } = useAuth();
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
@@ -45,14 +42,12 @@ export default function BottomNav() {
     }
   };
 
-  // Jangan tampilkan pada pengunjung yang belum login atau di rute yang dilarang (kiosk, libur, izin)
   if (!isAuthenticated || NO_BOTTOM_NAV_ROUTES.includes(location.pathname)) {
     return null;
   }
 
   const isAlumni = isSiswa && (user as { status?: string })?.status === "Alumni";
 
-  // Item navigasi berdasarkan peran pengguna
   let navItems: NavItem[] = [];
   let moreItems: NavEntry[] = [];
 
@@ -62,7 +57,7 @@ export default function BottomNav() {
         {
           to: "/portal-siswa",
           label: "Beranda",
-          icon: <Home className="w-5 h-5" />,
+          icon: <HomeDuotoneIcon className="w-5 h-5" />,
           active: location.pathname === "/portal-siswa",
         },
         {
@@ -85,26 +80,28 @@ export default function BottomNav() {
         {
           to: "/portal-siswa",
           label: "Beranda",
-          icon: <Home className="w-5 h-5" />,
-          active: location.pathname === "/portal-siswa",
+          icon: <HomeDuotoneIcon className="w-5 h-5" />,
+          active:
+            location.pathname === "/portal-siswa" ||
+            location.pathname === "/pkl",
         },
         {
           to: "/izin",
-          label: "Izin/Sakit",
-          icon: <FileText className="w-5 h-5" />,
+          label: "Izin",
+          icon: <DocPillIcon className="w-5 h-5" />,
           active: location.pathname === "/izin",
         },
         {
           to: "/harian",
-          label: "Absen Wajah",
+          label: "Absen",
           isPrimary: true,
-          icon: <Camera className="w-5 h-5" />,
+          icon: <CameraFilledIcon className="w-5 h-5" />,
           active: location.pathname === "/harian",
         },
         {
           to: "/pelanggaran",
           label: "Buku Saku",
-          icon: <BookOpen className="w-5 h-5" />,
+          icon: <BookOpenDuotoneIcon className="w-5 h-5" />,
           active: location.pathname === "/pelanggaran",
         },
         {
@@ -128,70 +125,77 @@ export default function BottomNav() {
       {
         to: "/portal-piket",
         label: "Beranda",
-        icon: <Home className="w-5 h-5" />,
+        icon: <HomeDuotoneIcon className="w-5 h-5" />,
         active: location.pathname === "/portal-piket",
       },
       {
         to: "/piket",
-        label: "Meja Piket",
-        icon: <MailPen className="w-5 h-5" />,
+        label: "Piket",
+        icon: <ClipboardQueueDuotoneIcon className="w-5 h-5" />,
         active: location.pathname === "/piket",
       },
       {
         to: "/harian",
-        label: "Scan Kiosk",
+        label: "Kiosk",
         isPrimary: true,
-        icon: <Camera className="w-5 h-5" />,
+        icon: <CameraFilledIcon className="w-5 h-5" />,
         active: location.pathname === "/harian",
       },
       {
         to: "/pelanggaran",
-        label: "Catat Poin",
-        icon: <ShieldAlert className="w-5 h-5" />,
+        label: "Poin",
+        icon: <ShieldAlertPillIcon className="w-5 h-5" />,
         active: location.pathname === "/pelanggaran",
       },
       {
         to: "/dashboard",
-        label: "Monitor",
-        icon: <BarChart3 className="w-5 h-5" />,
-        active: location.pathname === "/dashboard",
+        label: "Rekap",
+        icon: <BarChartDuotoneIcon className="w-5 h-5" />,
+        active:
+          location.pathname === "/dashboard" ||
+          location.pathname === "/manajemen-pkl",
       },
     ];
   } else if (isAdmin) {
-    const isMoreActive = ["/piket", "/pelanggaran", "/izin"].includes(
-      location.pathname,
-    );
+    const isMoreActive = [
+      "/piket",
+      "/pelanggaran",
+      "/izin",
+      "/manajemen-pkl",
+      "/perpus",
+    ].includes(location.pathname);
 
     const allAdminEntries = getNavEntries({ user, role });
     moreItems = allAdminEntries.filter((entry) =>
-      ["/piket", "/pelanggaran", "/izin"].includes(entry.to),
+      ["/manajemen-pkl", "/piket", "/pelanggaran", "/izin", "/perpus"].includes(
+        entry.to,
+      ),
     );
 
-    // Admin: 4 tombol utama + 1 tombol "Lainnya" untuk membuka menu tambahan (Piket, Pelanggaran, Izin)
     navItems = [
       {
         to: "/portal-admin",
         label: "Beranda",
-        icon: <Home className="w-5 h-5" />,
+        icon: <HomeDuotoneIcon className="w-5 h-5" />,
         active: location.pathname === "/portal-admin",
       },
       {
         to: "/dashboard",
-        label: "Dashboard",
-        icon: <BarChart3 className="w-5 h-5" />,
+        label: "Rekap",
+        icon: <BarChartDuotoneIcon className="w-5 h-5" />,
         active: location.pathname === "/dashboard",
       },
       {
         to: "/harian",
-        label: "Scan Kiosk",
+        label: "Kiosk",
         isPrimary: true,
-        icon: <Camera className="w-5 h-5" />,
+        icon: <CameraFilledIcon className="w-5 h-5" />,
         active: location.pathname === "/harian",
       },
       {
         to: "/registrasi",
-        label: "Data Siswa",
-        icon: <Users className="w-5 h-5" />,
+        label: "Siswa",
+        icon: <UsersDuotoneIcon className="w-5 h-5" />,
         active: location.pathname === "/registrasi",
       },
       {
@@ -203,13 +207,25 @@ export default function BottomNav() {
     ];
   }
 
+  // Jangan render kapsul kosong (misal untuk akun role 'perpus')
+  if (navItems.length === 0) {
+    return null;
+  }
+
+  const gridColsClass =
+    navItems.length === 2
+      ? "grid-cols-2 max-w-[260px]"
+      : "grid-cols-5 max-w-md sm:max-w-lg md:max-w-xl";
+
   return (
     <>
       <nav
         aria-label="Navigasi bawah smartphone dan tablet"
-        className="fixed inset-x-0 bottom-0 z-40 lg:hidden px-3 pb-2 safe-area-bottom-nav pointer-events-none select-none"
+        className="fixed inset-x-0 bottom-0 z-40 lg:hidden px-3 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] pointer-events-none select-none"
       >
-        <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-around rounded-3xl border border-slate-200/80 bg-white/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(15,23,42,0.12)] backdrop-blur-xl">
+        <div
+          className={`pointer-events-auto mx-auto grid items-end ${gridColsClass} rounded-[22px] border border-white/95 bg-white/95 px-1.5 py-1.5 shadow-[0_12px_32px_rgba(37,99,235,0.14)] backdrop-blur-xl`}
+        >
           {navItems.map((item, idx) => {
             if (item.type === "profile") {
               return (
@@ -220,12 +236,14 @@ export default function BottomNav() {
                     haptic();
                     setShowProfileModal(true);
                   }}
-                  className="press flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-slate-500 cursor-pointer"
+                  className="press flex min-w-0 flex-col items-center justify-end gap-1 rounded-xl py-1 px-0.5 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
                 >
-                  <span className="grid h-8 w-12 place-items-center">
+                  <span className="grid h-8 w-10 place-items-center rounded-xl">
                     {item.icon}
                   </span>
-                  <span className="leading-none">{item.label}</span>
+                  <span className="max-w-full truncate whitespace-nowrap text-[10px] sm:text-[11px] font-semibold leading-none">
+                    {item.label}
+                  </span>
                 </button>
               );
             }
@@ -240,20 +258,22 @@ export default function BottomNav() {
                     setShowMoreSheet(true);
                   }}
                   aria-label="Buka menu lainnya"
-                  className={`press flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
-                    item.active ? "text-blue-700" : "text-slate-500"
+                  className={`press flex min-w-0 flex-col items-center justify-end gap-1 rounded-xl py-1 px-0.5 transition-colors cursor-pointer ${
+                    item.active
+                      ? "text-[#2563EB]"
+                      : "text-slate-500 hover:text-slate-800"
                   }`}
                 >
                   <span
-                    className={`grid h-8 w-12 place-items-center rounded-full transition-all duration-300 ease-out-expo ${
-                      item.active
-                        ? "scale-100 bg-blue-100"
-                        : "scale-90 bg-transparent"
+                    className={`grid h-8 w-10 place-items-center rounded-xl transition-colors ${
+                      item.active ? "bg-[#EAF2FF] text-[#2563EB]" : "bg-transparent"
                     }`}
                   >
                     {item.icon}
                   </span>
-                  <span className="leading-none">{item.label}</span>
+                  <span className="max-w-full truncate whitespace-nowrap text-[10px] sm:text-[11px] font-semibold leading-none">
+                    {item.label}
+                  </span>
                 </button>
               );
             }
@@ -263,19 +283,23 @@ export default function BottomNav() {
                 <Link
                   key={item.to}
                   to={item.to}
+                  replace={location.pathname === item.to}
                   onClick={haptic}
-                  className="press -mt-6 flex flex-1 flex-col items-center gap-1 group"
+                  aria-current={item.active ? "page" : undefined}
+                  className="press flex min-w-0 flex-col items-center justify-end gap-1 py-1 px-0.5 group"
                 >
                   <span
-                    className={`grid h-14 w-14 place-items-center rounded-2xl text-white shadow-lg shadow-blue-600/30 ring-4 ring-white transition-colors ${
-                      item.active ? "bg-blue-700" : "bg-blue-600"
+                    className={`-mt-4 grid h-11 w-11 sm:h-12 sm:w-12 place-items-center rounded-full text-white shadow-[0_8px_20px_rgba(37,99,235,0.3)] ring-4 ring-white transition-all ${
+                      item.active
+                        ? "bg-gradient-to-r from-[#1D4ED8] to-[#1E40AF]"
+                        : "bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] group-hover:from-[#1D4ED8] group-hover:to-[#1E40AF]"
                     }`}
                   >
                     {item.icon}
                   </span>
                   <span
-                    className={`text-[11px] font-bold leading-none ${
-                      item.active ? "text-blue-700" : "text-slate-700"
+                    className={`max-w-full truncate whitespace-nowrap text-[10px] sm:text-[11px] font-bold leading-none ${
+                      item.active ? "text-[#2563EB]" : "text-slate-700"
                     }`}
                   >
                     {item.label}
@@ -288,22 +312,25 @@ export default function BottomNav() {
               <Link
                 key={item.to}
                 to={item.to}
+                replace={location.pathname === item.to}
                 onClick={haptic}
                 aria-current={item.active ? "page" : undefined}
-                className={`press flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-                  item.active ? "text-blue-700" : "text-slate-500"
+                className={`press flex min-w-0 flex-col items-center justify-end gap-1 rounded-xl py-1 px-0.5 transition-colors ${
+                  item.active
+                    ? "text-[#2563EB]"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 <span
-                  className={`grid h-8 w-12 place-items-center rounded-full transition-all duration-300 ease-out-expo ${
-                    item.active
-                      ? "scale-100 bg-blue-100"
-                      : "scale-90 bg-transparent"
+                  className={`grid h-8 w-10 place-items-center rounded-xl transition-colors ${
+                    item.active ? "bg-[#EAF2FF] text-[#2563EB]" : "bg-transparent"
                   }`}
                 >
                   {item.icon}
                 </span>
-                <span className="leading-none">{item.label}</span>
+                <span className="max-w-full truncate whitespace-nowrap text-[10px] sm:text-[11px] font-semibold leading-none">
+                  {item.label}
+                </span>
               </Link>
             ) : null;
           })}
@@ -328,38 +355,33 @@ export default function BottomNav() {
               <Link
                 key={entry.to}
                 to={entry.to}
+                replace={isActive}
                 onClick={() => {
                   haptic();
                   setShowMoreSheet(false);
                 }}
-                className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                className={`flex items-center justify-between p-3.5 rounded-2xl transition-all cursor-pointer ${
                   isActive
-                    ? "bg-blue-50/80 border-blue-200 text-blue-900"
-                    : "bg-slate-50/70 border-slate-200/80 hover:bg-slate-100 text-slate-800"
+                    ? "bg-[#EEF5FF] text-[#1D4ED8]"
+                    : "bg-[#F4F8FF] hover:bg-[#EEF5FF] text-[#172554]"
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                      isActive
-                        ? "bg-blue-600 text-white shadow-xs"
-                        : "bg-white text-slate-600 border border-slate-200"
-                    }`}
-                  >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-white shadow-2xs flex items-center justify-center shrink-0">
                     {entry.icon({ className: "w-5 h-5" })}
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold leading-tight">
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold leading-tight truncate">
                       {entry.label}
                     </h4>
                     {entry.desc && (
-                      <p className="text-xs text-slate-500 mt-0.5 leading-snug">
+                      <p className="text-xs text-slate-500 mt-0.5 leading-snug line-clamp-1">
                         {entry.desc}
                       </p>
                     )}
                   </div>
                 </div>
-                <ChevronRight className="w-5 h-5 text-slate-400" />
+                <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
               </Link>
             );
           })}
@@ -374,26 +396,25 @@ export default function BottomNav() {
               }}
               className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-white border border-slate-200/80 hover:bg-slate-50 text-slate-800 transition-all cursor-pointer"
             >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center border border-slate-200">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center border border-slate-200 shrink-0">
                   <User className="w-5 h-5" />
                 </div>
-                <div className="text-left">
-                  <h4 className="text-sm font-bold leading-tight">
-                    Profil & Akun
+                <div className="text-left min-w-0">
+                  <h4 className="text-sm font-bold leading-tight truncate">
+                    Profil &amp; Akun
                   </h4>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
+                  <p className="text-xs text-slate-500 mt-0.5 leading-snug truncate">
                     {user?.nama || user?.username} (Admin)
                   </p>
                 </div>
               </div>
-              <ChevronRight className="w-5 h-5 text-slate-400" />
+              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
             </button>
           </div>
         </SheetBody>
       </Sheet>
 
-      {/* Profile Modal triggered by Bottom Nav */}
       <ProfileModal
         isOpen={showProfileModal}
         onClose={() => setShowProfileModal(false)}

@@ -61,9 +61,15 @@ export default function ModalOverrideHariIni({
 
         <div className="space-y-4">
           <div>
-            <label className={UI_CLASSES.label}>Nama kegiatan / alasan</label>
+            <div className="flex items-center justify-between gap-2">
+              <label className={UI_CLASSES.label}>Nama kegiatan / alasan</label>
+              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                {nama.length}/100
+              </span>
+            </div>
             <input
               type="text"
+              maxLength={100}
               value={nama}
               onChange={(e) => setNama(e.target.value)}
               placeholder="Contoh: Rapat Dewan Guru atau Upacara Bendera"
@@ -72,13 +78,25 @@ export default function ModalOverrideHariIni({
             />
           </div>
           <div>
-            <label className={UI_CLASSES.label}>Keterangan singkat</label>
+            <div className="flex items-center justify-between gap-2">
+              <label className={UI_CLASSES.label}>Keterangan singkat</label>
+              <span
+                className={`text-[11px] font-mono tabular-nums ${
+                  keterangan.length >= 200
+                    ? "text-rose-600 font-bold"
+                    : "text-slate-400"
+                }`}
+              >
+                {keterangan.length}/200
+              </span>
+            </div>
             <textarea
+              maxLength={200}
               value={keterangan}
               onChange={(e) => setKeterangan(e.target.value)}
               placeholder="Pesan yang tampil di layar scanner siswa"
               rows={2}
-              className={UI_CLASSES.input}
+              className={`${UI_CLASSES.input} resize-none`}
             />
           </div>
         </div>
@@ -94,10 +112,10 @@ export default function ModalOverrideHariIni({
           <button
             type="submit"
             disabled={isSubmitting}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-md text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
               isLibur
                 ? "bg-rose-600 hover:bg-rose-700"
-                : "bg-slate-900 hover:bg-slate-700"
+                : "bg-blue-600 hover:bg-blue-700"
             }`}
           >
             {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}

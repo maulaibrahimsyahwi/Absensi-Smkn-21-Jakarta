@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from "react";
-import { Loader2, RotateCcw, Undo2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import Sheet, { SheetBody, SheetFooter, SheetHeader } from "./ui/Sheet";
 import Button from "./ui/Button";
 import SignaturePad, { SignaturePadHandle } from "./ui/SignaturePad";
@@ -86,42 +86,12 @@ export default function SignaturePadModal({
           </div>
         )}
 
-        <div className="mb-2 flex gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            icon={<Undo2 className="h-3.5 w-3.5" />}
-            onClick={() => sigRef.current?.undo()}
-            disabled={saving}
-          >
-            Urungkan
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            icon={<RotateCcw className="h-3.5 w-3.5" />}
-            onClick={() => sigRef.current?.clear()}
-            disabled={saving}
-          >
-            Bersihkan
-          </Button>
-        </div>
-
-        <div className="relative">
+        <div className="relative w-full">
           <SignaturePad
             ref={sigRef}
             onChange={setValid}
-            className="h-56 sm:h-64"
+            className="h-52 sm:h-64"
           />
-          {/* Garis panduan dan petunjuk; tidak menangkap sentuhan agar tidak mengganggu goresan. */}
-          {!valid && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-6 bottom-12 border-b border-dashed border-slate-300 pb-1 text-center text-xs text-slate-400"
-            >
-              Tanda tangan di atas garis ini
-            </div>
-          )}
         </div>
 
         {!valid && (
@@ -148,11 +118,8 @@ export default function SignaturePadModal({
           variant="primary"
           onClick={() => void handleSave()}
           disabled={!valid || saving}
-          icon={
-            saving ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined
-          }
         >
-          {saving ? "Menyimpan..." : "Simpan tanda tangan"}
+          {saving ? "Menyimpan..." : "Simpan"}
         </Button>
       </SheetFooter>
     </Sheet>

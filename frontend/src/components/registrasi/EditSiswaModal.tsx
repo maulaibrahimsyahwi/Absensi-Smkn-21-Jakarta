@@ -4,6 +4,7 @@ import Button from "../ui/Button";
 import Field, { INPUT_CLASS } from "../ui/Field";
 import SegmentedControl from "../ui/SegmentedControl";
 import KelasPicker from "./KelasPicker";
+import { Camera } from "lucide-react";
 import { isValidKelas } from "../../utils/kelas";
 import { Siswa } from "../../types/siswa";
 import { DropdownGroup } from "../CustomDropdown";
@@ -14,6 +15,7 @@ export interface EditSiswaModalProps {
   handleUpdateSiswa: (e: React.FormEvent) => void;
   groups?: DropdownGroup[];
   siswaList?: Siswa[];
+  onReRecord?: (siswa: Siswa) => void;
 }
 
 export default function EditSiswaModal({
@@ -22,12 +24,13 @@ export default function EditSiswaModal({
   handleUpdateSiswa,
   groups,
   siswaList = [],
+  onReRecord,
 }: EditSiswaModalProps) {
   const valid = Boolean(
     s &&
-      s.nis.length >= 4 &&
-      s.nama.trim().length >= 3 &&
-      isValidKelas(s.kelas || ""),
+    s.nis.length >= 4 &&
+    s.nama.trim().length >= 3 &&
+    isValidKelas(s.kelas || ""),
   );
 
   return (
@@ -90,11 +93,11 @@ export default function EditSiswaModal({
                 <SegmentedControl
                   ariaLabel="Jenis kelamin"
                   value={
-                    (s.jenis_kelamin || "Laki-laki") as "Laki-laki" | "Perempuan"
+                    (s.jenis_kelamin || "Laki-laki") as
+                      | "Laki-laki"
+                      | "Perempuan"
                   }
-                  onChange={(v) =>
-                    setEditingSiswa({ ...s, jenis_kelamin: v })
-                  }
+                  onChange={(v) => setEditingSiswa({ ...s, jenis_kelamin: v })}
                   options={[
                     { value: "Laki-laki", label: "Laki-laki (Siswa)" },
                     { value: "Perempuan", label: "Perempuan (Siswi)" },

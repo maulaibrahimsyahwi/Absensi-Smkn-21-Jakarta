@@ -60,5 +60,6 @@ export interface ModalKalenderLiburProps {
   onClose: () => void;
   onRefreshStatus?: () => void;
   initialTab?: TabType | string;
+  embedded?: boolean;
 }
 

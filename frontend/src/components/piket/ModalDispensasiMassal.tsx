@@ -5,11 +5,10 @@ import {
   CheckCircle2,
   AlertTriangle,
   RotateCcw,
-  Sparkles,
   UserCheck,
 } from "lucide-react";
 import api from "../../services/api";
-import { DAFTAR_KELAS_SMKN21 } from "../../constants/schoolData";
+import { useKelasList } from "../../hooks/useKelasList";
 import { Siswa } from "../../types/auth";
 import Sheet, { SheetHeader, SheetBody, SheetFooter } from "../ui/Sheet";
 import CustomDropdown, { DropdownOption } from "../CustomDropdown";
@@ -49,13 +48,14 @@ export default function ModalDispensasiMassal({
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const { daftarKelas } = useKelasList();
 
   const kelasOptions: DropdownOption[] = useMemo(
     () => [
       { value: "ALL", label: "Semua Kelas" },
-      ...DAFTAR_KELAS_SMKN21.map((k) => ({ value: k, label: k })),
+      ...daftarKelas.map((k) => ({ value: k, label: k })),
     ],
-    [],
+    [daftarKelas],
   );
 
   // Ambil daftar siswa aktif
@@ -201,9 +201,14 @@ export default function ModalDispensasiMassal({
 
             {/* Form Informasi Kegiatan */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <Field label="Nama Kegiatan / Delegasi" required>
+              <Field
+                label="Nama Kegiatan / Delegasi"
+                hint={`${namaKegiatan.length}/120 karakter`}
+                required
+              >
                 <input
                   type="text"
+                  maxLength={120}
                   value={namaKegiatan}
                   onChange={(e) => setNamaKegiatan(e.target.value)}
                   placeholder="Contoh: LKS Web Tech Wilayah Jakarta Pusat"
@@ -215,6 +220,7 @@ export default function ModalDispensasiMassal({
               <Field label="Guru Pendamping / Pembina" required>
                 <input
                   type="text"
+                  maxLength={100}
                   value={guruPendamping}
                   onChange={(e) => setGuruPendamping(e.target.value)}
                   placeholder="Nama guru penanggung jawab"
@@ -235,6 +241,7 @@ export default function ModalDispensasiMassal({
               <Field label="Jam Pelajaran Ke-">
                 <input
                   type="text"
+                  maxLength={50}
                   value={jamKe}
                   onChange={(e) => setJamKe(e.target.value)}
                   placeholder="Contoh: 1 - Selesai atau 3 s/d 6"
@@ -252,7 +259,7 @@ export default function ModalDispensasiMassal({
                       Pilih Siswa Delegasi
                     </label>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-200">
-                      {selectedIds.size} Terpilih
+                      {selectedIds.size}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">

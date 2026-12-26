@@ -14,6 +14,43 @@ import {
   clearFirstLoginSecret,
 } from "../utils/firstLoginSecret";
 import { getDeviceId, getOrCreateDeviceId } from "../utils/deviceFingerprint";
+import { clearSensitiveOfflineQueueOnLogout } from "../services/offlineQueue";
+import { clearPageCache } from "../utils/pageCache";
+
+/** Bersihkan cache berkas sensitif dari Service Worker / CacheStorage saat logout (AUD-06). */
+async function purgeSensitiveBrowserCaches(): Promise<void> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.serviceWorker?.controller) {
+      navigator.serviceWorker.controller.postMessage({
+        type: "PURGE_SENSITIVE_CACHE",
+      });
+    }
+    if (typeof window !== "undefined" && "caches" in window) {
+      const cacheNames = await window.caches.keys();
+      await Promise.all(
+        cacheNames.map(async (name) => {
+          const cache = await window.caches.open(name);
+          const keys = await cache.keys();
+          await Promise.all(
+            keys
+              .filter((req) => {
+                const u = new URL(req.url);
+                return (
+                  u.pathname.startsWith("/static/uploads/") ||
+                  u.searchParams.has("sig") ||
+                  u.pathname.includes("/lampiran") ||
+                  u.pathname.includes("/dokumen/")
+                );
+              })
+              .map((req) => cache.delete(req)),
+          );
+        }),
+      );
+    }
+  } catch {
+    // abaikan jika CacheStorage tidak didukung
+  }
+}
 
 export interface LoginResult {
   success: boolean;
@@ -44,7 +81,7 @@ export interface AuthContextType {
     totpCode?: string,
     hpField?: string
   ) => Promise<LoginResult>;
-  logout: () => void;
+  logout: () => Promise<void>;
   changePassword: (oldPassword: string, newPassword: string) => Promise<ServiceResult>;
   saveSignature: (signatureBase64: string, password?: string) => Promise<ServiceResult>;
   updateFotoProfil: (fotoBase64: string) => Promise<ServiceResult>;
@@ -252,6 +289,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
             if (!effectiveNorm.tanda_tangan && prev.tanda_tangan) {
               effectiveNorm.tanda_tangan = prev.tanda_tangan;
             }
+            if (prev.must_change_password && !effectiveNorm.must_change_password) {
+              effectiveNorm.must_change_password = prev.must_change_password;
+            }
             const changed = MERGE_FIELDS.some(
               (k) => (prev as any)[k] !== (effectiveNorm as any)[k] && (effectiveNorm as any)[k] !== undefined,
             );
@@ -282,6 +322,60 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [user?.id]);
 
   /**
+   * Ambil koordinat browser secara cepat jika izin lokasi sudah diberikan (tanpa menahan tombol login),
+   * lalu sinkronkan lokasi sesi di latar belakang bila izin baru disetujui setelah login.
+   */
+  const readGrantedCoordsFast = async (): Promise<{
+    latitude: number;
+    longitude: number;
+  } | null> => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return null;
+    try {
+      if (navigator.permissions?.query) {
+        const perm = await navigator.permissions.query({
+          name: "geolocation" as PermissionName,
+        });
+        if (perm.state !== "granted") return null;
+      }
+      return await new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) =>
+            resolve({
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+            }),
+          () => resolve(null),
+          { enableHighAccuracy: false, timeout: 900, maximumAge: 600000 },
+        );
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const syncLoginLocationInBackground = (authToken?: string) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        api
+          .post(
+            "/auth/login_location",
+            {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+            },
+            authToken
+              ? { headers: { Authorization: `Bearer ${authToken}` } }
+              : undefined,
+          )
+          .catch(() => {});
+      },
+      () => {},
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 },
+    );
+  };
+
+  /**
    * Login pengguna (Admin, Guru Piket, atau Siswa)
    */
   const login = async (
@@ -293,12 +387,19 @@ export function AuthProvider({ children }: AuthProviderProps) {
   ): Promise<LoginResult> => {
     setLoadingAuth(true);
     try {
+      const fastCoords = await readGrantedCoordsFast();
       const res = await api.post("/auth/login", {
         username,
         password,
         role,
         totp_code: totpCode,
         hp_field: hpField,
+        ...(fastCoords
+          ? {
+              latitude: fastCoords.latitude,
+              longitude: fastCoords.longitude,
+            }
+          : {}),
         device_id:
           role === "perpus"
             ? getOrCreateDeviceId()
@@ -307,8 +408,26 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       if (res.data && res.data.success) {
         resetAuthInterceptorState();
+        clearPageCache();
         if (res.data.token) {
           localStorage.setItem(TOKEN_KEY, res.data.token);
+        }
+        if (!fastCoords) {
+          syncLoginLocationInBackground(res.data.token);
+        }
+        // Sinkronkan identitas perangkat aktif akun perpus agar X-Device-ID selalu konsisten
+        if (
+          res.data.user?.role === "perpus" &&
+          res.data.user?.active_device_id
+        ) {
+          try {
+            localStorage.setItem(
+              "perpus_device_id",
+              String(res.data.user.active_device_id),
+            );
+          } catch {
+            /* abaikan */
+          }
         }
         const normalized = normalizeUser(res.data.user);
         if (res.data.must_change_password || normalized.must_change_password) {
@@ -351,29 +470,46 @@ export function AuthProvider({ children }: AuthProviderProps) {
   };
 
   /**
-   * Logout pengguna: bersihkan semua jejak sesi dan cabut token di server
+   * Logout pengguna: tunggu server mencabut sesi & melepas kunci perangkat (perpus)
+   * sebelum membersihkan jejak sesi lokal agar status perangkat langsung terlepas.
    */
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
     resetAuthInterceptorState();
     const token = localStorage.getItem(TOKEN_KEY);
+    const activeDeviceId =
+      localStorage.getItem("perpus_device_id") ||
+      localStorage.getItem("smkn21_device_id");
     if (token) {
-      api
-        .post("/auth/logout", null, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-        .catch(() => {});
+      try {
+        await api.post("/auth/logout", null, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(activeDeviceId ? { "X-Device-ID": activeDeviceId } : {}),
+          },
+          timeout: 4000,
+        });
+      } catch {
+        // Tetap lanjutkan pembersihan sesi lokal walau jaringan terputus
+      }
     }
     clearFirstLoginSecret();
+    clearPageCache();
+    const logoutUserId = user?.id ?? null;
     SESSION_KEYS.forEach((k) => {
       try {
         localStorage.removeItem(k);
+        sessionStorage.removeItem(k);
       } catch {
         /* abaikan */
       }
     });
+    await Promise.all([
+      purgeSensitiveBrowserCaches(),
+      clearSensitiveOfflineQueueOnLogout(logoutUserId),
+    ]);
     setUser(null);
     setInitializing(false);
-  }, []);
+  }, [user?.id]);
 
   /**
    * Simpan atau perbarui tanda tangan digital pengguna aktif

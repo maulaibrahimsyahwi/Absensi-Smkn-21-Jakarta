@@ -146,7 +146,7 @@ export default function ModalSessionConflict() {
         <div className="mt-5">
           <div className="h-1 overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full rounded-full bg-slate-900 transition-[width] duration-1000 ease-linear"
+              className="h-full rounded-full bg-blue-600 transition-[width] duration-1000 ease-linear"
               style={{ width: `${(countdown / 5) * 100}%` }}
             />
           </div>

@@ -9,17 +9,18 @@ import {
   ChevronRight,
   X,
   FileText,
+  Clock,
+  Info,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { liburService } from "../services/liburService";
 import { useRealtimeSubscription } from "../services/realtimeService";
-import ProfileModal from "../components/ProfileModal";
 import HolidayCalendarView from "../components/libur/HolidayCalendarView";
 import Sheet from "../components/ui/Sheet";
-import logoSMKN21 from "../assets/Logo SMKN21.png";
+import holidayAbsensiImg from "../assets/holiday absensi.webp";
 import { HolidayEvent, HolidayStatusResponse } from "../types/libur";
 
-/** Format "2026-10-17" -> "17 Oktober 2026". Jika format tak dikenali, tampilkan apa adanya. */
+/** Format "2026-10-17" -> "17 Oktober 2026". */
 const formatTanggal = (value?: string): string => {
   if (!value) return "";
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
@@ -34,31 +35,14 @@ const formatTanggal = (value?: string): string => {
   });
 };
 
-const formatKategori = (kat?: string): string => {
-  switch (kat) {
-    case "libur_nasional":
-      return "Hari Libur Nasional";
-    case "cuti_bersama":
-      return "Cuti Bersama";
-    case "libur_semester":
-      return "Libur Akhir Semester";
-    case "kegiatan_khusus":
-      return "Hari Khusus Sekolah";
-    default:
-      return "Agenda Kalender Pendidikan";
-  }
-};
-
 export default function HalamanLibur() {
   const navigate = useNavigate();
-  const { user, role, todayStatus, refreshTodayStatus } = useAuth();
+  const { role, isPiket, todayStatus, refreshTodayStatus } = useAuth();
 
   const [statusData, setStatusData] = useState<HolidayStatusResponse | null>(
     (todayStatus as HolidayStatusResponse) || null,
   );
   const [, setLoading] = useState<boolean>(!todayStatus);
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
-  const [profileModalTab, setProfileModalTab] = useState<string>("profil");
 
   const todayLabel = useMemo(() => {
     return new Date().toLocaleDateString("id-ID", {
@@ -104,7 +88,6 @@ export default function HalamanLibur() {
     }
   }, [showCalendarModal, calendarYear, fetchCalendarEvents]);
 
-  // Status operasional hari ini
   const fetchStatus = useCallback(async () => {
     try {
       const data = await liburService.getStatusToday();
@@ -114,13 +97,11 @@ export default function HalamanLibur() {
           refreshTodayStatus();
         }
 
-        // Jika akun admin tidak sengaja berada di halaman libur, segera alihkan ke Portal Admin
         if (role === "admin") {
           navigate("/portal-admin", { replace: true });
           return;
         }
 
-        // Jika hari ini ternyata hari sekolah aktif (misal admin membatalkan libur)
         if (data.is_school_day) {
           if (role === "siswa") {
             navigate("/portal-siswa", { replace: true });
@@ -140,7 +121,6 @@ export default function HalamanLibur() {
     fetchStatus();
   }, [fetchStatus]);
 
-  // Sinkronisasi realtime saat kalender admin berubah
   useRealtimeSubscription(["libur", "presensi"], () => {
     fetchStatus();
   });
@@ -151,7 +131,6 @@ export default function HalamanLibur() {
     holidayEvent?.nama_file_surat || "Surat_Edaran_Resmi.pdf";
   const isPdf = suratUrl.toLowerCase().includes(".pdf");
 
-  // Jumlah halaman PDF
   useEffect(() => {
     if (holidayEvent?.total_pages && Number(holidayEvent.total_pages) > 0) {
       setPdfTotalPages(Number(holidayEvent.total_pages));
@@ -173,284 +152,232 @@ export default function HalamanLibur() {
   const judulLibur =
     holidayEvent?.nama ||
     (statusData?.is_weekend
-      ? `Libur Akhir Pekan (${statusData?.nama_hari || "Sabtu/Minggu"})`
+      ? `Hari Libur Akhir Pekan (${statusData?.nama_hari || "Sabtu/Minggu"})`
       : "Hari Libur Sekolah");
 
   const deskripsi =
     holidayEvent?.keterangan ||
     statusData?.message ||
-    "Presensi dan kegiatan belajar mengajar di SMKN 21 Jakarta diliburkan.";
+    "Kegiatan belajar dan presensi harian SMKN 21 Jakarta hari ini libur.";
 
   const isRange =
     !!holidayEvent?.tanggal_selesai &&
     holidayEvent.tanggal_mulai !== holidayEvent.tanggal_selesai;
 
-  const roleLabel =
-    role === "siswa" ? "Siswa" : role === "piket" ? "Guru Piket" : "Admin";
+  const isSemesterBreak = holidayEvent?.kategori === "libur_semester";
+  const isOfficialHoliday = Boolean(statusData?.is_holiday || holidayEvent);
 
-  const linkBtn =
-    "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors";
+  const badgeCls = isOfficialHoliday
+    ? isSemesterBreak
+      ? "bg-purple-50 text-purple-700 border-purple-200"
+      : "bg-rose-50 text-rose-700 border-rose-200"
+    : "bg-amber-50 text-amber-700 border-amber-200";
+
+  const roleNote = isPiket
+    ? "Meja layanan Guru Piket, verifikasi pengajuan izin harian, serta pencatatan presensi siswa ditutup sementara selama hari libur dan akan aktif otomatis pada hari sekolah berikutnya."
+    : "Siswa tidak perlu melakukan scan wajah presensi kehadiran maupun mengajukan surat izin pada hari libur. Presensi dibuka kembali pada hari sekolah aktif pukul 05:00 WIB.";
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 flex flex-col">
-      {/* Header */}
-      <header className="border-b border-slate-200">
-        <div className="max-w-3xl mx-auto px-5 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src={logoSMKN21}
-              alt="Logo SMKN 21 Jakarta"
-              className="w-7 h-7 object-contain shrink-0"
-            />
-            <span className="text-sm font-semibold truncate">
-              SMKN 21 Jakarta
-            </span>
+    <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5">
+      {/* Kartu Utama Pengumuman Libur (Selaras Tema Soft-Blue SaaS SMKN 21) */}
+      <section className="p-6 sm:p-8 lg:p-10">
+        <div className="flex flex-col items-center text-center max-w-2xl mx-auto space-y-4">
+          {/* Ilustrasi di Tengah */}
+          <img
+            src={holidayAbsensiImg}
+            alt="Ilustrasi Hari Libur Sekolah"
+            className="mx-auto h-62 sm:h-82 w-auto object-contain select-none pointer-events-none"
+          />
+
+          <div className="space-y-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#172554]">
+              {judulLibur}
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+              {deskripsi}
+            </p>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {role === "admin" && (
-              <button
-                type="button"
-                onClick={() => navigate("/portal-admin")}
-                className={`${linkBtn} cursor-pointer`}
-              >
-                Portal Admin
-              </button>
-            )}
+          {/* Detail Periode & Keterangan Sesuai Peran (Siswa / Guru Piket) */}
+          <div className="w-full rounded-[22px] bg-white border border-white/95 shadow-[0_12px_32px_rgba(37,99,235,0.065),0_1px_2px_rgba(15,23,42,0.03)] p-5 text-left space-y-3 mt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-slate-100 text-xs sm:text-sm">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  {isRange ? "Periode Libur" : "Tanggal"}
+                </p>
+                <p className="font-bold text-[#172554] mt-0.5">
+                  {holidayEvent?.tanggal_mulai
+                    ? isRange
+                      ? `${formatTanggal(holidayEvent.tanggal_mulai)} – ${formatTanggal(holidayEvent.tanggal_selesai)}`
+                      : formatTanggal(holidayEvent.tanggal_mulai)
+                    : todayLabel}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Status Presensi
+                </p>
+                <p className="font-bold text-[#172554] mt-0.5">Diliburkan</p>
+              </div>
+            </div>
 
-            {user ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileModalTab("profil");
-                  setIsProfileModalOpen(true);
-                }}
-                className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
-                title="Lihat profil"
+            <div className="flex items-start gap-2.5 text-xs text-slate-600 leading-relaxed">
+              <Info className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
+              <span>{roleNote}</span>
+            </div>
+          </div>
+
+          {/* Tombol Aksi */}
+          <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowCalendarModal(true)}
+              className="press w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] hover:from-[#1D4ED8] hover:to-[#1E40AF] text-white text-xs sm:text-sm font-bold transition cursor-pointer shadow-[0_8px_20px_rgba(37,99,235,0.26)]"
+            >
+              <Calendar className="w-4 h-4" />
+              <span>Lihat Kalender</span>
+            </button>
+
+            {suratUrl && (
+              <a
+                href={suratUrl}
+                download
+                className="press w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-white/95 bg-white hover:bg-[#F3F7FF] text-[#172554] text-xs sm:text-sm font-bold shadow-[0_4px_14px_rgba(37,99,235,0.08)] transition"
               >
-                <span className="w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-semibold overflow-hidden shrink-0">
-                  {user.foto_profil ? (
-                    <img
-                      src={user.foto_profil}
-                      alt={user.nama}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    user.nama?.charAt(0) || "U"
-                  )}
-                </span>
-                <span className="hidden sm:block text-left leading-tight max-w-[140px]">
-                  <span className="block text-xs font-medium truncate">
-                    {user.nama}
-                  </span>
-                  <span className="block text-[11px] text-slate-500">
-                    {roleLabel}
-                  </span>
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => navigate("/login")}
-                className="px-3.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-700 text-white text-xs font-medium transition-colors cursor-pointer"
-              >
-                Masuk
-              </button>
+                <Download className="w-4 h-4 text-[#2563EB]" />
+                <span>Unduh Surat Edaran</span>
+              </a>
             )}
           </div>
         </div>
-      </header>
+      </section>
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-5 py-12 sm:py-20">
-        {/* Status */}
-        <p className="flex items-center gap-2 text-sm text-slate-500">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden />
-          <span>Libur</span>
-          <span aria-hidden>·</span>
-          <span>{todayLabel}</span>
-        </p>
-
-        {/* Judul */}
-        <h1 className="mt-4 text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.1] text-balance">
-          {judulLibur}
-        </h1>
-        <p className="mt-5 text-base text-slate-600 leading-relaxed max-w-xl">
-          {deskripsi}
-        </p>
-
-        {/* Detail */}
-        {(holidayEvent?.kategori || holidayEvent?.tanggal_mulai) && (
-          <dl className="mt-10 border-t border-slate-200 text-sm">
-            {holidayEvent?.tanggal_mulai && (
-              <div className="flex gap-4 py-3 border-b border-slate-200">
-                <dt className="w-24 shrink-0 text-slate-500">
-                  {isRange ? "Periode" : "Tanggal"}
-                </dt>
-                <dd className="font-medium">
-                  {isRange
-                    ? `${formatTanggal(holidayEvent.tanggal_mulai)} – ${formatTanggal(holidayEvent.tanggal_selesai)}`
-                    : formatTanggal(holidayEvent.tanggal_mulai)}
-                </dd>
+      {/* Kartu Lampiran Surat Edaran Resmi */}
+      {suratUrl ? (
+        <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-slate-100">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 border border-blue-200/70 flex items-center justify-center shrink-0">
+                <FileText className="w-4 h-4" />
               </div>
-            )}
-            {holidayEvent?.kategori && (
-              <div className="flex gap-4 py-3 border-b border-slate-200">
-                <dt className="w-24 shrink-0 text-slate-500">Kategori</dt>
-                <dd className="font-medium">
-                  {formatKategori(holidayEvent.kategori)}
-                </dd>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900">
+                  Lampiran Surat Edaran Resmi
+                </h2>
+                <p className="text-xs text-slate-500 truncate">
+                  {namaFileSurat}
+                  {isPdf ? ` · ${pdfTotalPages} halaman` : ""}
+                </p>
               </div>
-            )}
-          </dl>
-        )}
+            </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCalendarModal(true)}
-          className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-900 transition-colors cursor-pointer"
-        >
-          <Calendar className="w-4 h-4" />
-          Lihat kalender libur
-        </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <a
+                href={suratUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
+                title="Buka di tab baru"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Buka</span>
+              </a>
+              <a
+                href={suratUrl}
+                download
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
+                title="Unduh surat"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Unduh</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setIsPdfPreviewOpen((prev) => !prev)}
+                aria-expanded={isPdfPreviewOpen}
+                className={`inline-flex items-center justify-center w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition cursor-pointer ${
+                  isPdf ? "hidden md:inline-flex" : ""
+                }`}
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    isPdfPreviewOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
 
-        {/* Surat edaran */}
-        <section className="mt-14">
-          {suratUrl ? (
-            <div className="border border-slate-200 rounded-lg overflow-hidden">
-              <div className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <FileText className="w-5 h-5 text-slate-400 shrink-0" />
-                  <div className="min-w-0">
-                    <h2 className="text-sm font-medium">Surat edaran</h2>
-                    <p className="text-xs text-slate-500 truncate">
-                      {namaFileSurat}
-                      {isPdf ? ` · ${pdfTotalPages} halaman` : ""}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center shrink-0">
-                  <a
-                    href={suratUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={linkBtn}
-                    title="Buka di tab baru"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Buka</span>
-                  </a>
-                  <a
-                    href={suratUrl}
-                    download
-                    className={linkBtn}
-                    title="Unduh surat"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Unduh</span>
-                  </a>
+          {isPdfPreviewOpen &&
+            (isPdf ? (
+              <div className="hidden md:block">
+                <div className="flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-50 border-b border-slate-200/80 text-xs text-slate-600">
                   <button
                     type="button"
-                    onClick={() => setIsPdfPreviewOpen((prev) => !prev)}
-                    aria-expanded={isPdfPreviewOpen}
-                    aria-label={
-                      isPdfPreviewOpen
-                        ? "Sembunyikan pratinjau"
-                        : "Tampilkan pratinjau"
-                    }
-                    className={`${linkBtn} cursor-pointer ${isPdf ? "hidden md:inline-flex" : ""}`}
+                    onClick={() => setPdfCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={pdfCurrentPage <= 1}
+                    className="p-1.5 rounded-lg hover:bg-slate-200/70 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    title="Halaman sebelumnya"
                   >
-                    <ChevronDown
-                      className={`w-4 h-4 transition-transform duration-200 ${
-                        isPdfPreviewOpen ? "rotate-180" : ""
-                      }`}
-                    />
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={pdfTotalPages}
+                    value={pdfCurrentPage}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      if (!isNaN(val) && val >= 1 && val <= pdfTotalPages) {
+                        setPdfCurrentPage(val);
+                      }
+                    }}
+                    className="w-11 text-center bg-white border border-slate-200 rounded-lg py-0.5 font-semibold text-slate-900 focus:outline-hidden focus:border-blue-500"
+                    aria-label="Nomor halaman"
+                  />
+                  <span className="px-1">dari {pdfTotalPages}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPdfCurrentPage((p) => Math.min(pdfTotalPages, p + 1))
+                    }
+                    disabled={pdfCurrentPage >= pdfTotalPages}
+                    className="p-1.5 rounded-lg hover:bg-slate-200/70 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    title="Halaman selanjutnya"
+                  >
+                    <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
+
+                <iframe
+                  key={`pdf-page-${pdfCurrentPage}`}
+                  src={`${suratUrl}#page=${pdfCurrentPage}&toolbar=0&navpanes=0&scrollbar=0&view=FitH`}
+                  title="Pratinjau surat edaran"
+                  className="w-full h-[70vh] min-h-[480px] border-none block bg-slate-100"
+                />
               </div>
-
-              {isPdfPreviewOpen &&
-                (isPdf ? (
-                  // PDF: pratinjau hanya di layar md ke atas; di HP cukup tombol Buka / Unduh
-                  <div className="hidden md:block border-t border-slate-200">
-                    <div className="flex items-center justify-center gap-1 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPdfCurrentPage((p) => Math.max(1, p - 1))
-                        }
-                        disabled={pdfCurrentPage <= 1}
-                        className="p-1.5 rounded-md hover:bg-slate-200/70 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
-                        title="Halaman sebelumnya"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <input
-                        type="number"
-                        min={1}
-                        max={pdfTotalPages}
-                        value={pdfCurrentPage}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          if (!isNaN(val) && val >= 1 && val <= pdfTotalPages) {
-                            setPdfCurrentPage(val);
-                          }
-                        }}
-                        className="w-10 text-center bg-white border border-slate-300 rounded-md py-0.5 font-medium text-slate-900 focus:outline-hidden focus:border-slate-900"
-                        aria-label="Nomor halaman"
-                      />
-                      <span className="px-1">dari {pdfTotalPages}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPdfCurrentPage((p) =>
-                            Math.min(pdfTotalPages, p + 1),
-                          )
-                        }
-                        disabled={pdfCurrentPage >= pdfTotalPages}
-                        className="p-1.5 rounded-md hover:bg-slate-200/70 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
-                        title="Halaman selanjutnya"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <iframe
-                      key={`pdf-page-${pdfCurrentPage}`}
-                      src={`${suratUrl}#page=${pdfCurrentPage}&toolbar=0&navpanes=0&scrollbar=0&view=FitH`}
-                      title="Pratinjau surat edaran"
-                      className="w-full h-[70vh] min-h-[480px] border-none block bg-slate-100"
-                    />
-                  </div>
-                ) : (
-                  <div className="border-t border-slate-200 bg-slate-50 p-3 flex justify-center">
-                    <img
-                      src={suratUrl}
-                      alt="Pratinjau surat edaran"
-                      className="max-w-full max-h-[750px] rounded-md object-contain"
-                    />
-                  </div>
-                ))}
-            </div>
-          ) : (
-            <p className="text-sm text-slate-500 leading-relaxed max-w-xl border-t border-slate-200 pt-4">
-              Tidak ada surat edaran khusus untuk agenda ini. Libur mengikuti
-              Kalender Pendidikan resmi Dinas Pendidikan DKI Jakarta.
-            </p>
-          )}
+            ) : (
+              <div className="bg-slate-50 p-4 flex justify-center">
+                <img
+                  src={suratUrl}
+                  alt="Pratinjau surat edaran"
+                  className="max-w-full max-h-[720px] rounded-xl object-contain border border-slate-200 bg-white"
+                />
+              </div>
+            ))}
         </section>
-      </main>
-
-      {/* Modal Profil */}
-      {isProfileModalOpen && (
-        <ProfileModal
-          isOpen={isProfileModalOpen}
-          onClose={() => setIsProfileModalOpen(false)}
-          initialTab={profileModalTab}
-        />
+      ) : (
+        <div className="bg-white rounded-2xl border border-slate-200/90 px-5 py-4 flex items-center gap-3 text-xs sm:text-sm text-slate-500">
+          <FileText className="w-4 h-4 text-slate-400 shrink-0" />
+          <span>
+            Tidak ada lampiran surat edaran khusus untuk agenda ini. Ketentuan
+            libur mengacu pada Kalender Pendidikan Dinas Pendidikan Provinsi DKI
+            Jakarta.
+          </span>
+        </div>
       )}
 
-      {/* Kalender lengkap */}
+      {/* Sheet Kalender Lengkap */}
       <Sheet
         isOpen={showCalendarModal}
         onClose={() => setShowCalendarModal(false)}
@@ -463,18 +390,19 @@ export default function HalamanLibur() {
             <div>
               <h2
                 id="calendar-modal-title"
-                className="text-base font-semibold tracking-tight"
+                className="text-base font-bold text-slate-900 tracking-tight"
               >
-                Kalender libur
+                Kalender Akademik & Hari Libur
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Libur nasional, libur semester, dan agenda khusus sekolah
+                Libur nasional, cuti bersama, libur semester, dan agenda khusus
+                SMKN 21 Jakarta
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowCalendarModal(false)}
-              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="p-1.5 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
               title="Tutup"
             >
               <X className="w-5 h-5" />

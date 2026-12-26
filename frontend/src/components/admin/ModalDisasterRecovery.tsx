@@ -8,7 +8,6 @@ import {
   Download,
   HardDrive,
   Loader2,
-  RefreshCw,
 } from "lucide-react";
 import api from "../../services/api";
 import Sheet, { SheetBody, SheetFooter, SheetHeader } from "../ui/Sheet";
@@ -24,6 +23,7 @@ interface BackupItem {
 interface ModalDisasterRecoveryProps {
   isOpen: boolean;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 /** Cadangan harian berjalan pukul 02.00 WIB; lebih dari 36 jam berarti ada yang terlewat. */
@@ -69,6 +69,7 @@ const waktuItem = (b: BackupItem): Date | null =>
 export default function ModalDisasterRecovery({
   isOpen,
   onClose,
+  embedded = false,
 }: ModalDisasterRecoveryProps) {
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -185,16 +186,10 @@ export default function ModalDisasterRecovery({
     }
   };
 
-  return (
-    <Sheet isOpen={isOpen} onClose={onClose} size="md" labelledBy="dr-title">
-      <SheetHeader
-        id="dr-title"
-        title="Cadangan Basis Data"
-        subtitle="Buat dan unduh salinan data untuk pemulihan bencana"
-        icon={<Database className="h-5 w-5 text-purple-600" />}
-        onClose={onClose}
-      />
-      <SheetBody className="space-y-4">
+  if (!isOpen) return null;
+
+  const bodyContent = (
+    <>
         {notification && (
           <div
             role={notification.type === "error" ? "alert" : "status"}
@@ -274,17 +269,6 @@ export default function ModalDisasterRecovery({
             >
               Riwayat cadangan ({sorted.length})
             </h4>
-            <button
-              type="button"
-              onClick={() => void fetchBackups()}
-              disabled={loading}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-purple-700 hover:bg-purple-50 disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-              />
-              Segarkan
-            </button>
           </div>
 
           {loading && sorted.length === 0 ? (
@@ -304,7 +288,11 @@ export default function ModalDisasterRecovery({
               </p>
             </div>
           ) : (
-            <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-200">
+            <ul
+              className={`${
+                embedded ? "max-h-[480px]" : "max-h-80"
+              } divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-200`}
+            >
               {sorted.map((b, idx) => (
                 <li key={b.filename} className="flex items-center gap-3 p-3">
                   <HardDrive
@@ -352,7 +340,30 @@ export default function ModalDisasterRecovery({
             bermasalah.
           </p>
         </section>
-      </SheetBody>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <section
+        aria-label="Cadangan Basis Data"
+        className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-5 animate-in fade-in duration-200"
+      >
+        {bodyContent}
+      </section>
+    );
+  }
+
+  return (
+    <Sheet isOpen={isOpen} onClose={onClose} size="md" labelledBy="dr-title">
+      <SheetHeader
+        id="dr-title"
+        title="Cadangan Basis Data"
+        subtitle="Buat dan unduh salinan data untuk pemulihan bencana"
+        icon={<Database className="h-5 w-5 text-purple-600" />}
+        onClose={onClose}
+      />
+      <SheetBody className="space-y-4">{bodyContent}</SheetBody>
       <SheetFooter>
         <Button
           type="button"

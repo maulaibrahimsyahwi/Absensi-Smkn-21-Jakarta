@@ -7,21 +7,23 @@ import React, {
 } from "react";
 import {
   Bell,
-  CheckCircle2,
-  AlertCircle,
-  Clock,
   Check,
   Trash2,
   ChevronRight,
-  Wifi,
-  ShieldAlert,
-  AlertTriangle,
-  Ticket,
-  BookOpen,
-  UserCheck,
 } from "lucide-react";
+import {
+  LaptopPjjDuotoneIcon,
+  ShieldAlertPillIcon,
+  AlpaRoseDuotoneIcon,
+  ClipboardQueueDuotoneIcon,
+  BookOpenDuotoneIcon,
+  ClockAmberDuotoneIcon,
+  UsersDuotoneIcon,
+  CheckEmeraldDuotoneIcon,
+} from "./ui/ThemeIcons";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import Sheet from "./ui/Sheet";
+import FloatingPanel from "./ui/FloatingPanel";
 
 export interface NotificationItemData {
   id: string | number;
@@ -106,35 +108,35 @@ function getCategoryDot(notif: NotificationItemData): string {
  */
 function renderNotifIcon(notif: NotificationItemData): React.JSX.Element {
   if (notif.type === "pjj") {
-    return <Wifi className="w-4 h-4" />;
+    return <LaptopPjjDuotoneIcon className="w-5 h-5" />;
   }
   if (notif.type === "pelanggaran") {
-    return <ShieldAlert className="w-4 h-4" />;
+    return <ShieldAlertPillIcon className="w-5 h-5" />;
   }
   if (notif.type === "milestone") {
-    return <AlertTriangle className="w-4 h-4" />;
+    return <AlpaRoseDuotoneIcon className="w-5 h-5" />;
   }
   if (notif.type === "piket") {
-    return <Ticket className="w-4 h-4" />;
+    return <ClipboardQueueDuotoneIcon className="w-5 h-5" />;
   }
   if (notif.type === "perpus") {
-    return <BookOpen className="w-4 h-4" />;
+    return <BookOpenDuotoneIcon className="w-5 h-5" />;
   }
   if (notif.type === "presensi") {
-    return <Clock className="w-4 h-4" />;
+    return <ClockAmberDuotoneIcon className="w-5 h-5" />;
   }
   if (notif.type === "akun") {
-    return <UserCheck className="w-4 h-4" />;
+    return <UsersDuotoneIcon className="w-5 h-5" />;
   }
 
   // Fallback pengajuan izin/sakit
   if (notif.category === "success" || notif.status_pengajuan === "Disetujui") {
-    return <CheckCircle2 className="w-4 h-4" />;
+    return <CheckEmeraldDuotoneIcon className="w-5 h-5" />;
   }
   if (notif.category === "danger" || notif.status_pengajuan === "Ditolak") {
-    return <AlertCircle className="w-4 h-4" />;
+    return <AlpaRoseDuotoneIcon className="w-5 h-5" />;
   }
-  return <Clock className="w-4 h-4" />;
+  return <ClockAmberDuotoneIcon className="w-5 h-5" />;
 }
 
 interface SwipeableNotificationItemProps {
@@ -399,7 +401,7 @@ function SwipeableNotificationItem({
                       onNavigate(notif.action_url || notif);
                     }
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-800 transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-xs font-semibold text-blue-700 transition-colors cursor-pointer shrink-0"
                 >
                   <span>{notif.action_label}</span>
                   <ChevronRight className="w-3 h-3" />
@@ -418,7 +420,7 @@ export interface NotificationDropdownProps {
   dismissedIds?: (string | number)[];
   onDismiss?: (id: string | number) => void;
   onDismissAll?: () => void;
-  variant?: "header" | "navbar";
+  variant?: "header" | "navbar" | "pill";
   align?: "right" | "left";
   role?: "siswa" | "piket" | "admin" | string;
   userId?: string | number;
@@ -443,7 +445,7 @@ export default function NotificationDropdown({
 }: NotificationDropdownProps): React.JSX.Element {
   const [isOpen, setIsOpen] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 640px)");
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const isPiket = role === "piket" || role === "admin";
 
   const storageKeyRead = userId
@@ -547,44 +549,25 @@ export default function NotificationDropdown({
     }
   };
 
-  // Tutup saat klik di luar (popover desktop; di mobile dikontrol backdrop Sheet)
-  useEffect(() => {
-    if (!isOpen || !isDesktop) return;
-    function handleClickOutside(e: MouseEvent) {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(e.target as Node)
-      ) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isOpen, isDesktop]);
-
-  // Tutup dengan Escape (popover desktop; Sheet mobile menangani sendiri)
-  useEffect(() => {
-    if (!isOpen || !isDesktop) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setIsOpen(false);
-    }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isDesktop]);
-
-  // Tombol lonceng: terang, cocok di latar putih
+  // Tombol lonceng: selaras dengan tombol aksi SMKN 21
   const buttonClasses =
-    variant === "header"
-      ? `relative p-2.5 rounded-lg border transition-colors cursor-pointer ${
+    variant === "pill"
+      ? `relative grid h-10 w-10 place-items-center rounded-full border shadow-[0_4px_16px_rgba(37,99,235,0.08)] backdrop-blur-xs transition-all cursor-pointer ${
           isOpen
-            ? "bg-slate-900 text-white border-slate-900"
-            : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+            ? "bg-blue-50 text-[#2563EB] border-blue-200"
+            : "bg-white/95 hover:bg-white text-[#172554] border-white/95 hover:border-blue-200"
         }`
-      : `relative p-2 rounded-lg border transition-colors cursor-pointer ${
-          isOpen
-            ? "bg-slate-100 text-slate-900 border-slate-300"
-            : "bg-white hover:bg-slate-50 text-slate-600 border-slate-200"
-        }`;
+      : variant === "header"
+        ? `relative p-2.5 rounded-xl border shadow-2xs transition-colors cursor-pointer ${
+            isOpen
+              ? "bg-blue-50 text-blue-700 border-blue-200"
+              : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+          }`
+        : `relative p-2 rounded-xl border shadow-2xs transition-colors cursor-pointer ${
+            isOpen
+              ? "bg-blue-50 text-blue-700 border-blue-200"
+              : "bg-white hover:bg-slate-50 text-slate-600 border-slate-200"
+          }`;
 
   const heading =
     role === "admin"
@@ -596,12 +579,12 @@ export default function NotificationDropdown({
   const renderNotificationContent = () => (
     <>
       {/* Header */}
-      <div className="border-b border-slate-200 bg-white">
+      <div className="border-b border-slate-100 bg-white">
         <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h4
               id="notif-header-title"
-              className="text-sm font-semibold text-slate-900 truncate"
+              className="text-sm font-extrabold text-[#172554] truncate"
             >
               {heading}
             </h4>
@@ -617,7 +600,7 @@ export default function NotificationDropdown({
               <button
                 type="button"
                 onClick={handleMarkAllAsRead}
-                className="text-xs font-medium text-slate-700 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-900 cursor-pointer"
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
                 title="Tandai semua sebagai sudah dibaca"
               >
                 Baca semua
@@ -628,7 +611,7 @@ export default function NotificationDropdown({
               <button
                 type="button"
                 onClick={handleDeleteAllNotif}
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
                 title="Hapus semua notifikasi dari daftar"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -652,17 +635,21 @@ export default function NotificationDropdown({
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`py-2 -mb-px text-xs font-medium border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+              className={`py-2.5 -mb-px text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
                 activeTab === tab.id
-                  ? "border-slate-900 text-slate-900"
+                  ? "border-blue-600 text-blue-700"
                   : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
               <span>{tab.label}</span>
               {tab.count > 0 && (
                 <span
-                  className={`tabular-nums ${
-                    tab.id === "unread" ? "text-rose-600" : "text-slate-400"
+                  className={`tabular-nums px-1.5 py-0.5 rounded-md text-[11px] ${
+                    tab.id === "unread"
+                      ? "bg-rose-50 text-rose-600"
+                      : activeTab === tab.id
+                        ? "bg-blue-50 text-blue-700"
+                        : "bg-slate-100 text-slate-500"
                   }`}
                 >
                   {tab.count}
@@ -674,10 +661,10 @@ export default function NotificationDropdown({
       </div>
 
       {/* Daftar notifikasi */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-200 custom-scrollbar max-h-[60vh] sm:max-h-96">
+      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 custom-scrollbar max-h-[60vh] sm:max-h-96">
         {displayedList.length === 0 ? (
           <div className="px-6 py-12 text-center">
-            <p className="text-sm font-medium text-slate-900">
+            <p className="text-sm font-bold text-[#172554]">
               {activeTab === "unread"
                 ? "Semua sudah dibaca"
                 : isPiket
@@ -712,9 +699,10 @@ export default function NotificationDropdown({
   );
 
   return (
-    <div ref={dropdownRef} className="relative inline-block text-left z-50">
+    <div className="relative inline-block text-left">
       {/* Tombol lonceng */}
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         title={
@@ -735,19 +723,21 @@ export default function NotificationDropdown({
         )}
       </button>
 
-      {/* Popover desktop (sm+) */}
-      {isOpen && isDesktop && (
-        <div
-          className={`absolute ${
-            align === "right" ? "right-0" : "left-0"
-          } top-full mt-2 w-96 rounded-lg bg-white border border-slate-200 shadow-lg overflow-hidden animate-in fade-in duration-150 z-[60] text-slate-900`}
+      {/* Popover desktop (sm+) memakai FloatingPanel portal agar tidak terpotong overflow-hidden maupun tertindih elemen di bawahnya */}
+      {isDesktop ? (
+        <FloatingPanel
+          anchorRef={triggerRef}
+          open={isOpen}
+          onClose={() => setIsOpen(false)}
+          align={align}
+          width={384}
+          maxHeight={520}
+          className="overflow-hidden! flex flex-col text-slate-900"
         >
           {renderNotificationContent()}
-        </div>
-      )}
-
-      {/* Bottom sheet mobile (< sm) */}
-      {isOpen && !isDesktop && (
+        </FloatingPanel>
+      ) : (
+        /* Bottom sheet mobile (< sm) */
         <Sheet
           isOpen={isOpen}
           onClose={() => setIsOpen(false)}

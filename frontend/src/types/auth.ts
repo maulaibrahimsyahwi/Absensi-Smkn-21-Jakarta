@@ -34,6 +34,7 @@ export interface BaseUser {
   medical_exemption_alasan?: string | null;
   privacy_consent_at?: string | null;
   has_privacy_consent?: boolean;
+  is_ketua_kelas?: boolean;
 }
 
 export interface StaffUser extends BaseUser {
@@ -70,6 +71,7 @@ export function normalizeUser(raw: Record<string, unknown>): User {
     medical_exemption_alasan: (raw.medical_exemption_alasan as string) || null,
     privacy_consent_at: (raw.privacy_consent_at as string) || null,
     has_privacy_consent: Boolean(raw.has_privacy_consent ?? raw.privacy_consent_at),
+    is_ketua_kelas: Boolean(raw.is_ketua_kelas),
   };
 
   if (role === 'siswa') {
@@ -86,6 +88,7 @@ export function normalizeUser(raw: Record<string, unknown>): User {
   return {
     ...base,
     role: role as 'admin' | 'piket' | 'perpus',
+    jenis_kelamin: (raw.jenis_kelamin as JenisKelamin) || 'Laki-laki',
   } as StaffUser;
 }
 
@@ -116,6 +119,7 @@ export interface Siswa {
   medical_exemption_alasan?: string | null;
   privacy_consent_at?: string | null;
   has_privacy_consent?: boolean;
+  is_ketua_kelas?: boolean;
   created_at?: string;
 }
 

@@ -1,6 +1,6 @@
 import React, { useRef } from "react";
 import { Printer, X, ShieldCheck } from "lucide-react";
-import logoSMKN21 from "../../assets/Logo SMKN21.png";
+import logoSMKN21 from "../../assets/Logo SMKN21.webp";
 
 export interface SlipIzinPiketModalProps {
   slipData: {

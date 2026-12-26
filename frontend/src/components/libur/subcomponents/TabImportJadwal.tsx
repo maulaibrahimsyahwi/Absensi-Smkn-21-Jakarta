@@ -33,10 +33,10 @@ export default function TabImportJadwal({
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
-        className={`border border-dashed rounded-lg px-6 py-10 text-center transition-colors ${
+        className={`border border-dashed rounded-2xl px-6 py-10 text-center transition-colors ${
           isDragOver
-            ? "border-slate-900 bg-slate-50"
-            : "border-slate-300 hover:border-slate-400"
+            ? "border-blue-500 bg-blue-50/40"
+            : "border-slate-300 hover:border-blue-400"
         }`}
       >
         <input

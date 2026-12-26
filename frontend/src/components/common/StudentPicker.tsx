@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from "react";
-import { Loader2, Search } from "lucide-react";
+import { Loader2, Search, X } from "lucide-react";
 import api from "../../services/api";
 import { unwrapList } from "../../utils/api";
 import { INPUT_CLASS } from "../ui/Field";
@@ -19,11 +19,13 @@ export default function StudentPicker({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Siswa[]>([]);
   const [loading, setLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
 
   useEffect(() => {
     const q = query.trim();
     if (value || q.length < 2) {
       setResults([]);
+      setHasSearched(false);
       return;
     }
     let stale = false;
@@ -31,21 +33,45 @@ export default function StudentPicker({
       setLoading(true);
       try {
         const res = await api.get("/siswa", {
-          params: { search: q, status: "Aktif", limit: 10 },
+          params: { search: q, status: "Aktif", limit: 20 },
         });
         if (!stale) {
-          setResults(
-            unwrapList<Siswa>(res.data)
-              .filter((s) => s.status !== "Alumni")
-              .slice(0, 10),
-          );
+          const qLower = q.toLowerCase();
+          const matched = unwrapList<Siswa>(res.data)
+            .filter((s) => {
+              if (s.status === "Alumni") return false;
+              const nama = (s.nama || "").toLowerCase();
+              const nis = (s.nis || "").toLowerCase();
+              const kelas = (s.kelas || "").toLowerCase();
+              return (
+                nama.includes(qLower) ||
+                nis.includes(qLower) ||
+                kelas.includes(qLower)
+              );
+            })
+            .sort((a, b) => {
+              const aExact =
+                (a.nis || "").toLowerCase().startsWith(qLower) ||
+                (a.nama || "").toLowerCase().startsWith(qLower);
+              const bExact =
+                (b.nis || "").toLowerCase().startsWith(qLower) ||
+                (b.nama || "").toLowerCase().startsWith(qLower);
+              if (aExact !== bExact) return aExact ? -1 : 1;
+              return (a.nama || "").localeCompare(b.nama || "");
+            })
+            .slice(0, 10);
+          setResults(matched);
+          setHasSearched(true);
         }
       } catch {
-        if (!stale) setResults([]);
+        if (!stale) {
+          setResults([]);
+          setHasSearched(true);
+        }
       } finally {
         if (!stale) setLoading(false);
       }
-    }, 280);
+    }, 220);
     return () => {
       stale = true;
       clearTimeout(t);
@@ -56,17 +82,18 @@ export default function StudentPicker({
     <div>
       <label
         htmlFor={id}
-        className="mb-1.5 block text-xs font-bold text-slate-700"
+        className="mb-1.5 flex h-5 items-center gap-1 text-xs font-bold text-[#172554]"
       >
-        {label} <span className="text-rose-500">*</span>
+        <span>{label}</span>
+        <span className="text-rose-500">*</span>
       </label>
       {value ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3">
+        <div className="flex min-h-11 items-center justify-between gap-2.5 rounded-xl border border-[#C7DCFD] bg-[#EEF5FF]/70 px-3 py-1.5">
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-slate-900">
+            <p className="truncate text-xs sm:text-sm font-bold text-[#172554] leading-tight">
               {value.nama}
             </p>
-            <p className="text-xs text-slate-600">
+            <p className="text-[11px] text-slate-600 truncate leading-tight">
               <span className="font-mono">{value.nis}</span> &middot;{" "}
               {value.kelas}
             </p>
@@ -85,19 +112,31 @@ export default function StudentPicker({
       ) : (
         <>
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2563EB]/70" />
             <input
               id={id}
-              type="search"
+              type="text"
               autoComplete="off"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Ketik nama atau NIS (min. 2 huruf)"
-              className={`${INPUT_CLASS} pl-10`}
+              className={`${INPUT_CLASS} pl-10 pr-10`}
             />
-            {loading && (
-              <Loader2 className="absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />
-            )}
+            {loading ? (
+              <Loader2 className="absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#2563EB]" />
+            ) : query ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setResults([]);
+                }}
+                aria-label="Hapus pencarian siswa"
+                className="press absolute right-2 top-1/2 -translate-y-1/2 grid h-7 w-7 place-items-center rounded-full bg-[#EEF5FF] text-[#2563EB] hover:bg-[#DCEAFE] transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
           {results.length > 0 && (
             <ul className="mt-2 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
@@ -124,6 +163,18 @@ export default function StudentPicker({
               ))}
             </ul>
           )}
+          {hasSearched &&
+            !loading &&
+            results.length === 0 &&
+            query.trim().length >= 2 && (
+              <div className="mt-2 rounded-xl border border-dashed border-slate-200 bg-[#F8FBFF] px-3.5 py-2.5 text-xs text-slate-500">
+                Tidak ada siswa aktif yang cocok dengan{" "}
+                <span className="font-semibold text-[#172554]">
+                  &ldquo;{query.trim()}&rdquo;
+                </span>
+                .
+              </div>
+            )}
         </>
       )}
     </div>

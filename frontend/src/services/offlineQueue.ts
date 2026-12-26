@@ -16,6 +16,7 @@ const LEGACY_STORAGE_KEY = "smkn21_offline_attendance_queue";
 const TOKEN_KEY = "smkn21_auth_token";
 const MAX_AGE_MS = 24 * 60 * 60 * 1000; // Foto biometrik offline dibatasi maksimal 24 jam demi privasi (UU PDP)
 const CHUNK_SIZE = 5; // Ukuran batch foto per request sinkronisasi (mencegah HTTP 413 Payload Too Large)
+const REJECTED_NOTICE_KEY = "smkn21_offline_rejected_notice";
 
 export interface OfflineAttendanceEntry {
   id: string; // Kunci idempotensi unik per rekaman
@@ -47,6 +48,33 @@ export interface SyncOfflineResult {
   message?: string;
   error?: string;
   response?: SyncOfflineResponse;
+  rejected?: number; // Jumlah rekaman yang ditolak server (dihapus dari antrean, TIDAK tercatat sebagai presensi)
+  rejectedReasons?: string[];
+}
+
+export interface RejectedNotice {
+  count: number;
+  reasons: string[];
+  at: string; // ISO 8601
+}
+
+/** Pemberitahuan tersimpan untuk rekaman offline yang ditolak server; tetap ada sampai ditutup pengguna. */
+export function getRejectedNotice(): RejectedNotice | null {
+  try {
+    const raw = localStorage.getItem(REJECTED_NOTICE_KEY);
+    return raw ? (JSON.parse(raw) as RejectedNotice) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearRejectedNotice(): void {
+  try {
+    localStorage.removeItem(REJECTED_NOTICE_KEY);
+  } catch {
+    // abaikan
+  }
+  emit("offline-attendance-rejected-cleared");
 }
 
 let cache: OfflineAttendanceEntry[] = [];
@@ -281,6 +309,8 @@ export function syncOfflineQueueToServer(): Promise<SyncOfflineResult> {
     }
 
     let totalDecided = 0;
+    let totalRejected = 0;
+    const rejectedReasons = new Set<string>();
     try {
       for (let i = 0; i < batchToSend.length; i += CHUNK_SIZE) {
         const part = batchToSend.slice(i, i + CHUNK_SIZE);
@@ -298,6 +328,11 @@ export function syncOfflineQueueToServer(): Promise<SyncOfflineResult> {
         const decided = new Set<string>();
         if (Array.isArray(res.results)) {
           for (const r of res.results) {
+            if (r.id && r.status === "rejected") {
+              totalRejected += 1;
+              const reason = (r as { reason?: string }).reason;
+              if (reason) rejectedReasons.add(reason);
+            }
             if (
               r.id &&
               (r.status === "synced" ||
@@ -323,7 +358,25 @@ export function syncOfflineQueueToServer(): Promise<SyncOfflineResult> {
       if (totalDecided > 0) {
         emit("offline-attendance-synced", { count: totalDecided });
       }
-      return { success: true, count: totalDecided };
+      if (totalRejected > 0) {
+        const notice: RejectedNotice = {
+          count: totalRejected,
+          reasons: [...rejectedReasons],
+          at: new Date().toISOString(),
+        };
+        try {
+          localStorage.setItem(REJECTED_NOTICE_KEY, JSON.stringify(notice));
+        } catch {
+          // abaikan bila storage tidak tersedia
+        }
+        emit("offline-attendance-rejected", notice);
+      }
+      return {
+        success: true,
+        count: totalDecided - totalRejected, // hanya yang benar-benar diterima server
+        rejected: totalRejected,
+        rejectedReasons: [...rejectedReasons],
+      };
     } catch (err) {
       console.warn("Gagal menyinkronkan antrean offline:", err);
       return {
@@ -340,29 +393,70 @@ export function syncOfflineQueueToServer(): Promise<SyncOfflineResult> {
     "locks" in navigator &&
     navigator.locks?.request
   ) {
-    inFlight = navigator.locks.request(
-      "smkn21_offline_sync_lock",
-      { ifAvailable: true },
-      async (lock) => {
-        if (!lock) {
-          return {
-            success: true,
-            count: 0,
-            message: "Sinkronisasi antrean sedang dikerjakan oleh tab lain.",
-          };
-        }
-        return await runSync();
-      },
+    const lockPromise = (
+      navigator.locks.request(
+        "smkn21_offline_sync_lock",
+        { ifAvailable: true },
+        async (lock): Promise<SyncOfflineResult> => {
+          if (!lock) {
+            return {
+              success: true,
+              count: 0,
+              message: "Sinkronisasi antrean sedang dikerjakan oleh tab lain.",
+            };
+          }
+          return await runSync();
+        },
+      ) as unknown as Promise<SyncOfflineResult>
     ).finally(() => {
       inFlight = null;
     });
-    return inFlight;
+
+    inFlight = lockPromise;
+    return lockPromise;
   }
 
-  inFlight = runSync().finally(() => {
+  const syncPromise = runSync().finally(() => {
     inFlight = null;
   });
-  return inFlight;
+  inFlight = syncPromise;
+  return syncPromise;
+}
+
+/**
+ * Membersihkan entri presensi mandiri (berisi foto biometrik siswa) milik pengguna saat logout
+ * untuk mencegah kebocoran data biometrik pada perangkat bersama (UU PDP / AUD-06).
+ * Antrean mode 'kiosk' tetap dipertahankan agar bukti pemadaman darurat tidak hilang.
+ */
+export async function clearSensitiveOfflineQueueOnLogout(
+  userId?: number | string | null,
+): Promise<void> {
+  try {
+    if (!initialized) {
+      await initOfflineQueue();
+    }
+    const toDeleteIds: string[] = [];
+    const remaining: OfflineAttendanceEntry[] = [];
+    for (const entry of cache) {
+      const isMandiri = entry.mode === "mandiri";
+      const isSameUser =
+        userId !== undefined &&
+        userId !== null &&
+        String(entry.expected_siswa_id) === String(userId);
+      if (isMandiri && (userId == null || isSameUser)) {
+        toDeleteIds.push(entry.id);
+      } else {
+        remaining.push(entry);
+      }
+    }
+    if (toDeleteIds.length > 0) {
+      cache = remaining;
+      await deleteManyFromIdb(toDeleteIds).catch(() => {});
+      emit("offline-attendance-cleared");
+    }
+  } catch {
+    // abaikan error IndexedDB saat logout
+  }
 }
 
 /**

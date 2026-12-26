@@ -44,7 +44,7 @@ export default function DashboardPagination({
       : `${startIndex + 1}–${endIndex} dari ${totalItems.toLocaleString("id-ID")}`;
 
   const arrow =
-    "grid h-9 w-9 place-items-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer select-none";
+    "grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer select-none";
 
   const pager = totalPages > 1 && (
     <nav
@@ -80,7 +80,7 @@ export default function DashboardPagination({
 
   if (variant === "footer") {
     return (
-      <div className="flex w-full min-w-0 max-w-full flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 px-3 py-3 sm:px-4">
+      <div className="flex w-full min-w-0 max-w-full flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-100 px-3 py-3 sm:px-5">
         <p className="text-xs tabular-nums text-slate-500">{range}</p>
         {pager}
       </div>
@@ -88,7 +88,7 @@ export default function DashboardPagination({
   }
 
   return (
-    <div className="flex w-full min-w-0 max-w-full flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 border-b border-slate-200 px-3 py-2.5 sm:px-4">
+    <div className="flex w-full min-w-0 max-w-full flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 border-b border-slate-100 px-3 py-2.5 sm:px-5">
       <div className="flex items-center justify-between sm:justify-start gap-2">
         <div className="flex items-center gap-2">
           <span className="text-xs text-slate-500">Tampilkan</span>
@@ -102,9 +102,9 @@ export default function DashboardPagination({
                   setDisplayLimit(p);
                   setCurrentPage(1);
                 }}
-                className={`min-h-9 min-w-9 rounded-md px-2 text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                className={`min-h-9 min-w-9 rounded-xl px-2 text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
                   displayLimit === p
-                    ? "bg-slate-900 text-white"
+                    ? "bg-blue-600 text-white shadow-2xs"
                     : "text-slate-600 hover:bg-slate-100"
                 }`}
               >

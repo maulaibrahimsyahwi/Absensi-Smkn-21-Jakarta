@@ -66,14 +66,16 @@ export default function ModalCetakSuratPanggilan({
       {/* Modal Container */}
       <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[96vh] flex flex-col overflow-hidden border border-slate-200">
         {/* Modal Toolbar (Disembunyikan saat Print) */}
-        <div className="p-3.5 sm:p-4 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <FileText className="w-5 h-5 text-blue-400 shrink-0" />
+        <div className="p-4 sm:px-5 bg-white border-b border-slate-200 text-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 border border-blue-100 text-blue-600">
+              <FileText className="w-4 h-4" />
+            </span>
             <div className="min-w-0 flex-1">
-              <h3 className="font-bold text-xs sm:text-sm truncate">
+              <h3 className="font-bold text-sm text-slate-900 truncate">
                 Pratinjau Surat Pemanggilan Resmi Orang Tua / Wali
               </h3>
-              <p className="text-[11px] text-slate-300 truncate">
+              <p className="text-xs text-slate-500 truncate">
                 Format Standar Kedinasan SMKN 21 Jakarta
               </p>
             </div>
@@ -82,7 +84,7 @@ export default function ModalCetakSuratPanggilan({
             <button
               type="button"
               onClick={handlePrint}
-              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 transition shadow-xs cursor-pointer min-h-[36px]"
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl flex items-center gap-1.5 transition shadow-2xs cursor-pointer min-h-[36px]"
             >
               <Printer className="w-4 h-4" />
               <span>Cetak Berkas</span>
@@ -90,7 +92,7 @@ export default function ModalCetakSuratPanggilan({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center"
+              className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center"
               title="Tutup"
             >
               <X className="w-5 h-5" />

@@ -3,15 +3,17 @@
 // Memberikan kemampuan PWA Offline-Aware, Cache Cepat, & Background Sync
 // ====================================================================
 
-const CACHE_NAME = "smkn21-absensi-cache-v3";
+const CACHE_NAME = "smkn21-absensi-cache-v8";
 
 // Aset statis inti yang dicache saat instalasi service worker
 const CORE_ASSETS = [
   "/",
   "/index.html",
   "/manifest.json",
-  "/favicon.svg",
-  "/icons.svg",
+  "/favicon.png",
+  "/favicon-32x32.png",
+  "/favicon.ico",
+  "/apple-touch-icon.png",
   "/icon-192.png",
   "/icon-512.png",
 ];
@@ -58,64 +60,78 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith("/@") ||
     url.pathname.startsWith("/node_modules/") ||
-    url.pathname.includes(".vite") ||
-    url.pathname.endsWith(".jsx") ||
-    url.searchParams.has("t")
+    url.pathname.startsWith("/src/")
   ) {
     return;
   }
 
-  // JANGAN pernah meng-cache unggahan dinamis pengguna (surat izin, bukti, foto profil di /static/uploads/)
-  if (url.pathname.startsWith("/static/uploads/")) {
+  // JANGAN CACHE API (Supabase & Backend Flask) maupun berkas privat unggahan / signed URL (UU PDP / AUD-06)
+  // Biarkan request API & dokumen sensitif selalu langsung ke server (Network-Only)
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/rest/v1/") ||
+    url.pathname.startsWith("/auth/v1/") ||
+    url.hostname.includes("supabase.co") ||
+    url.pathname.startsWith("/static/uploads/") ||
+    url.pathname.includes("/lampiran") ||
+    url.pathname.includes("/dokumen/") ||
+    url.searchParams.has("sig") ||
+    request.headers.has("Authorization")
+  ) {
     return;
   }
 
-  // A. Panggilan API Backend (/api/): Network-First
-  // Jika offline, kembalikan respons JSON ramah agar aplikasi frontend tidak crash
-  if (url.pathname.startsWith("/api/")) {
+  // Stale-While-Revalidate untuk gambar profil avatar dan aset statis yang sering diakses
+  if (
+    request.destination === "image" ||
+    url.pathname.startsWith("/static/") ||
+    url.pathname.endsWith(".png") ||
+    url.pathname.endsWith(".jpg") ||
+    url.pathname.endsWith(".jpeg") ||
+    url.pathname.endsWith(".svg")
+  ) {
     event.respondWith(
-      fetch(request).catch(() => {
-        return new Response(
-          JSON.stringify({
-            success: false,
-            message:
-              "Koneksi offline. Silakan periksa jaringan internet / Wi-Fi sekolah Anda.",
-            is_offline: true,
-          }),
-          {
-            status: 503,
-            statusText: "Service Unavailable",
-            headers: { "Content-Type": "application/json" },
-          },
-        );
+      caches.open(CACHE_NAME).then((cache) => {
+        return cache.match(request).then((cachedResponse) => {
+          const fetchPromise = fetch(request)
+            .then((networkResponse) => {
+              if (networkResponse && networkResponse.status === 200) {
+                cache.put(request, networkResponse.clone());
+              }
+              return networkResponse;
+            })
+            .catch(() => cachedResponse);
+
+          return cachedResponse || fetchPromise;
+        });
       }),
     );
     return;
   }
 
-  // B. Navigasi Halaman HTML (SPA Route Fallback)
-  // Hanya simpan respons sukses (ok), jangan simpan 404/500 ke cache
+  // Network-First untuk Navigasi Halaman (HTML)
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(request, responseToCache);
+            });
           }
-          return response;
+          return networkResponse;
         })
         .catch(() => {
-          return caches.match("/index.html").then((cached) => {
-            return cached || caches.match("/");
+          return caches.match(request).then((cachedResponse) => {
+            return cachedResponse || caches.match("/index.html");
           });
         }),
     );
     return;
   }
 
-  // C. Aset Statis (JS, CSS, Gambar, Font, SVG)
-  // Gunakan Stale-While-Revalidate untuk performa loading cepat
+  // Cache-First untuk Aset Statis Lainnya (JS, CSS, Fonts)
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       const fetchPromise = fetch(request)
@@ -158,5 +174,103 @@ self.addEventListener("sync", (event) => {
         client.postMessage({ type: "OFFLINE_SYNC_REQUEST" });
       });
     })(),
+  );
+});
+
+// ====================================================================
+// 4b. Pembersihan Cache Berkas Privat Saat Logout (UU PDP / AUD-06)
+// ====================================================================
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "PURGE_SENSITIVE_CACHE") {
+    event.waitUntil(
+      caches.keys().then((names) =>
+        Promise.all(
+          names.map((name) =>
+            caches.open(name).then((cache) =>
+              cache.keys().then((reqs) =>
+                Promise.all(
+                  reqs
+                    .filter((req) => {
+                      const u = new URL(req.url);
+                      return (
+                        u.pathname.startsWith("/static/uploads/") ||
+                        u.searchParams.has("sig") ||
+                        u.pathname.includes("/lampiran") ||
+                        u.pathname.includes("/dokumen/")
+                      );
+                    })
+                    .map((req) => cache.delete(req)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+});
+
+// ====================================================================
+// 5. PWA Web Push Notification (W3C Push API & RFC 8292)
+// Menampilkan notifikasi sistem / lockscreen saat aplikasi ditutup
+// ====================================================================
+self.addEventListener("push", (event) => {
+  let data = {
+    title: "SMKN 21 Jakarta",
+    body: "Pemberitahuan baru dari sistem absensi sekolah.",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    url: "/portal-siswa",
+    tag: "smkn21-notif",
+  };
+
+  if (event.data) {
+    try {
+      const payload = event.data.json();
+      data = { ...data, ...payload };
+    } catch (e) {
+      data.body = event.data.text() || data.body;
+    }
+  }
+
+  const options = {
+    body: data.body,
+    icon: data.icon || "/icon-192.png",
+    badge: data.badge || "/icon-192.png",
+    tag: data.tag || "smkn21-notif",
+    vibrate: [200, 100, 200],
+    data: {
+      url: data.url || "/portal-siswa",
+      ...data.data,
+    },
+    actions: [
+      { action: "open", title: "Buka Aplikasi" },
+      { action: "close", title: "Tutup" },
+    ],
+  };
+
+  event.waitUntil(self.registration.showNotification(data.title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  if (event.action === "close") return;
+
+  const targetUrl = event.notification.data?.url || "/portal-siswa";
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          if (client.url && "focus" in client) {
+            client.navigate(targetUrl);
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+      }),
   );
 });

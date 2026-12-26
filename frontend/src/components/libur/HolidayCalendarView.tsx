@@ -128,11 +128,11 @@ const formatRange = (start?: string, end?: string): string => {
 };
 
 const iconBtn =
-  "p-1.5 rounded-md text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer";
+  "p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer";
 const textLink =
-  "inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-900 transition-colors cursor-pointer";
+  "inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline transition-colors cursor-pointer";
 const selectCls =
-  "h-8 px-2 bg-white border border-slate-200 rounded-md text-sm text-slate-800 hover:border-slate-300 focus:border-slate-900 focus:outline-hidden cursor-pointer";
+  "h-9 px-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-hidden cursor-pointer";
 
 /* ------------------------------------------------------------------ */
 /* Satu agenda (dipakai di mode daftar dan di detail tanggal)          */
@@ -760,7 +760,7 @@ export function HolidayCalendarView({
           <button
             type="button"
             onClick={handleTodayClick}
-            className="h-8 px-2.5 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="h-8 px-3 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors cursor-pointer"
             title="Kembali ke hari ini"
           >
             Hari ini
@@ -770,7 +770,7 @@ export function HolidayCalendarView({
         <div
           role="tablist"
           aria-label="Tampilan"
-          className="inline-flex self-start sm:self-auto rounded-md border border-slate-200 p-0.5 text-xs font-medium"
+          className="inline-flex self-start sm:self-auto rounded-xl bg-slate-100 p-0.5 text-xs font-semibold"
         >
           {(
             [
@@ -784,9 +784,9 @@ export function HolidayCalendarView({
               role="tab"
               aria-selected={viewMode === tab.id}
               onClick={() => setViewMode(tab.id)}
-              className={`px-3 py-1 rounded transition-colors cursor-pointer ${
+              className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
                 viewMode === tab.id
-                  ? "bg-slate-900 text-white"
+                  ? "bg-white text-blue-700 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -819,7 +819,7 @@ export function HolidayCalendarView({
       {viewMode === "calendar" ? (
         /* KALENDER */
         <div
-          className="border border-slate-200 rounded-lg overflow-hidden select-none touch-pan-y"
+          className="border border-slate-200 rounded-2xl overflow-hidden select-none touch-pan-y shadow-2xs"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
@@ -850,16 +850,16 @@ export function HolidayCalendarView({
                   key={cell.dateStr}
                   onClick={() => handleCellClick(cell)}
                   aria-label={cellLabel}
-                  className={`w-full text-left min-h-[60px] sm:min-h-[104px] p-1 sm:p-1.5 flex flex-col transition-colors cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-inset ${
+                  className={`w-full text-left min-h-[60px] sm:min-h-[104px] p-1 sm:p-1.5 flex flex-col transition-colors cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset ${
                     cell.isCurrentMonth
                       ? "bg-white hover:bg-slate-50"
                       : "bg-slate-50 hover:bg-slate-100"
-                  } ${isSelected ? "ring-1 ring-inset ring-slate-900 z-10" : ""}`}
+                  } ${isSelected ? "ring-2 ring-inset ring-blue-600 bg-blue-50/30 z-10" : ""}`}
                 >
                   <span
                     className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs tabular-nums ${
                       cell.isToday
-                        ? "bg-slate-900 text-white font-semibold"
+                        ? "bg-blue-600 text-white font-bold shadow-2xs"
                         : cell.isCurrentMonth
                           ? cell.isWeekend
                             ? "text-slate-400"
@@ -923,7 +923,7 @@ export function HolidayCalendarView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari nama libur atau keterangan"
-                className="w-full h-9 pl-9 pr-3 rounded-md border border-slate-200 text-sm placeholder:text-slate-400 focus:border-slate-900 focus:outline-hidden"
+                className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/70 text-sm placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:outline-hidden transition-all"
               />
             </div>
             <div className="w-full sm:w-60">
@@ -1055,7 +1055,7 @@ export function HolidayCalendarView({
                         setSelectedDateStr(null);
                         onAddNewHoliday(dateToSet);
                       }}
-                      className="mt-5 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-slate-900 hover:bg-slate-700 text-white text-sm font-medium transition-colors cursor-pointer"
+                      className="mt-5 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       Buat agenda di tanggal ini
@@ -1065,7 +1065,7 @@ export function HolidayCalendarView({
               )}
             </div>
 
-            <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
               {isAdmin && onAddNewHoliday && selectedDateEvents.length > 0 ? (
                 <button
                   type="button"
@@ -1074,7 +1074,7 @@ export function HolidayCalendarView({
                     setSelectedDateStr(null);
                     onAddNewHoliday(dateToSet);
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   Tambah agenda lain
@@ -1085,7 +1085,7 @@ export function HolidayCalendarView({
               <button
                 type="button"
                 onClick={() => setSelectedDateStr(null)}
-                className="px-3.5 py-1.5 rounded-md border border-slate-300 hover:bg-slate-50 text-sm font-medium text-slate-800 transition-colors cursor-pointer"
+                className="px-4 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 shadow-2xs transition-colors cursor-pointer"
               >
                 Tutup
               </button>

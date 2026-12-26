@@ -1,7 +1,14 @@
 import React, { useState, useRef, useMemo, useId } from "react";
-import { ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Calendar as CalendarIcon,
+  X,
+  RotateCcw,
+} from "lucide-react";
 import { useMediaQuery } from "../hooks/useMediaQuery";
-import Sheet, { SheetHeader, SheetBody } from "./ui/Sheet";
+import Sheet, { SheetHeader, SheetBody, SheetFooter } from "./ui/Sheet";
 import FloatingPanel from "./ui/FloatingPanel";
 import { todayWib } from "../utils/date";
 
@@ -62,6 +69,8 @@ export function formatTanggalIndo(
   }
 }
 
+export type AccentColor = "blue" | "rose" | "emerald" | "amber" | "slate";
+
 export interface CustomDatePickerProps {
   value?: string;
   onChange: (dateYmd: string) => void;
@@ -73,6 +82,8 @@ export interface CustomDatePickerProps {
   className?: string;
   align?: "left" | "right";
   size?: "sm" | "md" | "lg";
+  showQuickPresets?: boolean;
+  accentColor?: AccentColor;
 }
 
 export default function CustomDatePicker({
@@ -86,10 +97,13 @@ export default function CustomDatePicker({
   className = "",
   align = "left",
   size = "md",
+  showQuickPresets = true,
+  accentColor = "blue",
 }: CustomDatePickerProps) {
-  const isMobile = useMediaQuery("(max-width: 639px)");
+  // HP & Tablet (< 1024px) menggunakan Modal Sheet agar tidak terpotong viewport/keyboard
+  const isTouchOrSmallScreen = useMediaQuery("(max-width: 1023px)");
   const [isOpen, setIsOpen] = useState<boolean>(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
 
   const todayStr = todayWib();
@@ -107,6 +121,18 @@ export default function CustomDatePicker({
   const [viewMonth, setViewMonth] = useState<number>(initialDate.getMonth()); // 0 - 11
   const [showMonthYearPicker, setShowMonthYearPicker] =
     useState<boolean>(false);
+
+  const openDatePicker = () => {
+    if (disabled) return;
+    if (value) {
+      const [y, m] = value.split("-").map(Number);
+      if (y && m) {
+        setViewYear(y);
+        setViewMonth(m - 1);
+      }
+    }
+    setIsOpen(true);
+  };
 
   const close = () => {
     setIsOpen(false);
@@ -168,15 +194,22 @@ export default function CustomDatePicker({
       target.getDate(),
     );
     if (!isDateDisabled(ymd)) {
+      setViewYear(target.getFullYear());
+      setViewMonth(target.getMonth());
       onChange(ymd);
       close();
     }
   };
 
+  const handleClear = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    onChange("");
+  };
+
   const availableYears = useMemo(() => {
     const currentY = new Date().getFullYear();
     const list: number[] = [];
-    for (let i = currentY - 3; i <= currentY + 3; i++) {
+    for (let i = currentY - 5; i <= currentY + 3; i++) {
       list.push(i);
     }
     return list;
@@ -241,28 +274,71 @@ export default function CustomDatePicker({
     return days;
   }, [viewYear, viewMonth]);
 
+  // Styling sesuai accentColor
+  const accentClasses = {
+    blue: {
+      selectedDay: "bg-blue-600 text-white font-bold shadow-xs",
+      todayBorder: "border-blue-500 text-blue-700 font-bold bg-blue-50/50",
+      activeRing: "border-blue-500 ring-2 ring-blue-500/20",
+      iconColor: "text-blue-600",
+      chipActive: "bg-blue-600 text-white border-blue-600 shadow-xs",
+    },
+    rose: {
+      selectedDay: "bg-rose-600 text-white font-bold shadow-xs",
+      todayBorder: "border-rose-500 text-rose-700 font-bold bg-rose-50/50",
+      activeRing: "border-rose-500 ring-2 ring-rose-500/20",
+      iconColor: "text-rose-600",
+      chipActive: "bg-rose-600 text-white border-rose-600 shadow-xs",
+    },
+    emerald: {
+      selectedDay: "bg-emerald-600 text-white font-bold shadow-xs",
+      todayBorder:
+        "border-emerald-500 text-emerald-700 font-bold bg-emerald-50/50",
+      activeRing: "border-emerald-500 ring-2 ring-emerald-500/20",
+      iconColor: "text-emerald-600",
+      chipActive: "bg-emerald-600 text-white border-emerald-600 shadow-xs",
+    },
+    amber: {
+      selectedDay: "bg-amber-600 text-white font-bold shadow-xs",
+      todayBorder: "border-amber-500 text-amber-700 font-bold bg-amber-50/50",
+      activeRing: "border-amber-500 ring-2 ring-amber-500/20",
+      iconColor: "text-amber-600",
+      chipActive: "bg-amber-600 text-white border-amber-600 shadow-xs",
+    },
+    slate: {
+      selectedDay: "bg-slate-900 text-white font-bold shadow-xs",
+      todayBorder: "border-slate-800 text-slate-900 font-bold bg-slate-100",
+      activeRing: "border-slate-800 ring-2 ring-slate-800/10",
+      iconColor: "text-slate-800",
+      chipActive: "bg-slate-900 text-white border-slate-900 shadow-xs",
+    },
+  }[accentColor];
+
   const sizeClasses =
     {
-      sm: "px-3 py-1.5 text-xs rounded-xl",
-      md: "px-3.5 py-2.5 text-xs sm:text-sm font-semibold rounded-xl",
-      lg: "px-4 py-3 text-sm font-semibold rounded-xl",
-    }[size] || "px-3.5 py-2.5 text-xs sm:text-sm font-semibold rounded-xl";
+      sm: "h-9 px-3 text-xs rounded-xl",
+      md: "h-11 px-3.5 text-xs sm:text-sm font-semibold rounded-xl",
+      lg: "h-12 px-4 text-sm font-semibold rounded-xl",
+    }[size] ||
+    "h-11 px-3.5 text-xs sm:text-sm font-semibold rounded-xl";
+
+  const hasCustomWidth = /\b(?:[a-z0-9-]+:)?w-/.test(className);
 
   const calendarBody = (
     <div className="space-y-3.5">
       {/* Header Kalender: Bulan, Tahun & Navigasi */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
         <button
           type="button"
           onClick={() => setShowMonthYearPicker((prev) => !prev)}
-          className="flex min-h-10 items-center gap-1.5 px-3 py-1 rounded-xl text-xs sm:text-sm font-bold text-slate-800 hover:text-blue-600 hover:bg-slate-100 transition-colors cursor-pointer"
+          className="flex min-h-10 items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-bold text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
         >
           <span>
             {NAMA_BULAN[viewMonth]} {viewYear}
           </span>
           <ChevronDown
             className={`w-4 h-4 text-slate-400 transition-transform ${
-              showMonthYearPicker ? "rotate-180 text-blue-600" : ""
+              showMonthYearPicker ? "rotate-180" : ""
             }`}
           />
         </button>
@@ -271,7 +347,7 @@ export default function CustomDatePicker({
           <button
             type="button"
             onClick={handlePrevMonth}
-            className="grid h-11 w-11 sm:h-9 sm:w-9 place-items-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="grid h-10 w-10 place-items-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
             title="Bulan Sebelumnya"
             aria-label="Bulan Sebelumnya"
           >
@@ -280,7 +356,7 @@ export default function CustomDatePicker({
           <button
             type="button"
             onClick={handleNextMonth}
-            className="grid h-11 w-11 sm:h-9 sm:w-9 place-items-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="grid h-10 w-10 place-items-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
             title="Bulan Berikutnya"
             aria-label="Bulan Berikutnya"
           >
@@ -291,10 +367,10 @@ export default function CustomDatePicker({
 
       {/* Quick Month & Year Picker Overlay */}
       {showMonthYearPicker ? (
-        <div className="space-y-3 py-1 animate-in fade-in duration-100">
+        <div className="space-y-3 py-1 animate-in fade-in duration-150">
           <div>
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
-              Bulan
+              Pilih Bulan
             </span>
             <div className="grid grid-cols-3 gap-1.5">
               {NAMA_BULAN.map((bulanName, idx) => {
@@ -307,13 +383,13 @@ export default function CustomDatePicker({
                       setViewMonth(idx);
                       setShowMonthYearPicker(false);
                     }}
-                    className={`min-h-10 py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer truncate ${
+                    className={`min-h-11 py-2 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer truncate ${
                       isCurrent
-                        ? "bg-blue-600 text-white shadow-xs"
+                        ? accentClasses.selectedDay
                         : "bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-slate-900"
                     }`}
                   >
-                    {bulanName.slice(0, 3)}
+                    {bulanName}
                   </button>
                 );
               })}
@@ -322,7 +398,7 @@ export default function CustomDatePicker({
 
           <div className="pt-2 border-t border-slate-100">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
-              Tahun
+              Pilih Tahun
             </span>
             <div className="grid grid-cols-4 gap-1.5">
               {availableYears.map((yr) => {
@@ -335,9 +411,9 @@ export default function CustomDatePicker({
                       setViewYear(yr);
                       setShowMonthYearPicker(false);
                     }}
-                    className={`min-h-10 py-1.5 px-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    className={`min-h-11 py-2 px-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       isCurrent
-                        ? "bg-blue-600 text-white shadow-xs"
+                        ? accentClasses.selectedDay
                         : "bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-slate-900"
                     }`}
                   >
@@ -355,14 +431,16 @@ export default function CustomDatePicker({
             {NAMA_HARI_SINGKAT.map((h, i) => (
               <div
                 key={h}
-                className={i === 5 || i === 6 ? "text-rose-400" : ""}
+                className={
+                  i === 5 || i === 6 ? "text-rose-500 font-extrabold" : ""
+                }
               >
                 {h}
               </div>
             ))}
           </div>
 
-          {/* Grid Hari Kalender */}
+          {/* Grid Hari Kalender (Touch targets 40px - 44px) */}
           <div className="grid grid-cols-7 gap-1">
             {calendarDays.map((item) => {
               const isSelected = item.ymd === value;
@@ -378,13 +456,13 @@ export default function CustomDatePicker({
                   aria-label={formatTanggalIndo(item.ymd)}
                   aria-pressed={isSelected}
                   aria-current={isToday ? "date" : undefined}
-                  className={`press grid h-11 sm:h-9 place-items-center rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  className={`press grid h-10 sm:h-10 place-items-center rounded-xl text-sm font-semibold transition-all cursor-pointer ${
                     isSelected
-                      ? "bg-blue-600 text-white font-bold shadow-xs shadow-blue-500/30 scale-100 z-10"
+                      ? accentClasses.selectedDay
                       : isToday
-                        ? "border border-blue-500/80 text-blue-700 font-bold bg-blue-50/40"
+                        ? accentClasses.todayBorder
                         : !item.isCurrentMonth
-                          ? "text-slate-300 hover:text-slate-600"
+                          ? "text-slate-300 hover:text-slate-600 hover:bg-slate-50"
                           : "text-slate-700 hover:bg-slate-100"
                   } ${isDisabled ? "text-slate-300 opacity-40 cursor-not-allowed hover:bg-transparent" : ""}`}
                 >
@@ -400,67 +478,76 @@ export default function CustomDatePicker({
 
   return (
     <div
-      ref={containerRef}
-      className={`relative ${
-        className.includes("w-full") ? "w-full" : "inline-block"
-      } text-left ${className}`}
+      className={`relative block ${hasCustomWidth ? "" : "w-full"} text-left ${className}`}
     >
-      {/* Trigger Button Kalender */}
+      {/* Trigger Button Kalender (1 baris seragam dengan TimePicker & Dropdown) */}
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
-        onClick={() => !disabled && setIsOpen((prev) => !prev)}
-        className={`w-full flex items-center justify-between gap-3 bg-slate-50 hover:bg-white border text-left transition-all shadow-2xs focus:outline-none cursor-pointer ${sizeClasses} ${
+        onClick={() => !disabled && (isOpen ? close() : openDatePicker())}
+        className={`w-full flex items-center justify-between gap-2 bg-white border text-left transition-all shadow-2xs focus:outline-none cursor-pointer ${sizeClasses} ${
           disabled
             ? "opacity-60 cursor-not-allowed bg-slate-100 border-slate-200"
             : isOpen
-              ? "border-blue-500 ring-2 ring-blue-500/20 bg-white"
-              : "border-slate-200 hover:border-slate-300"
+              ? `${accentClasses.activeRing} bg-white`
+              : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/50"
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0 truncate">
-          <div className="flex flex-col truncate">
-            {value ? (
-              <>
-                {size !== "sm" && (
-                  <span className="text-[10px] text-blue-600 font-semibold truncate -mt-0.5">
-                    {formatTanggalIndo(value, true).split(",")[0]}
-                  </span>
-                )}
-                <span
-                  className={`font-bold text-slate-900 truncate ${
-                    size === "sm" ? "text-xs" : ""
-                  }`}
-                >
-                  {formatTanggalIndo(value, false)}
-                </span>
-              </>
-            ) : (
-              <span className="text-slate-400 font-normal">{placeholder}</span>
-            )}
-          </div>
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <CalendarIcon
+            className={`w-4 h-4 shrink-0 transition-colors ${
+              disabled
+                ? "text-slate-400"
+                : isOpen
+                  ? accentClasses.iconColor
+                  : "text-slate-400"
+            }`}
+          />
+          {value ? (
+            <span className="truncate font-bold text-slate-900">
+              {formatTanggalIndo(value, false)}
+              <span className="ml-1.5 text-[11px] font-medium text-slate-400">
+                ({formatTanggalIndo(value, true).split(",")[0].slice(0, 3)})
+              </span>
+            </span>
+          ) : (
+            <span className="truncate text-slate-400 font-normal">
+              {placeholder}
+            </span>
+          )}
         </div>
 
         <ChevronDown
           className={`w-4 h-4 text-slate-400 transition-transform duration-200 shrink-0 ${
-            isOpen ? "rotate-180 text-blue-600" : ""
+            isOpen ? "rotate-180 text-slate-700" : ""
           }`}
         />
       </button>
 
-      {/* Render Mobile: Bottom Sheet */}
-      {isMobile ? (
+      {/* Render HP & Tablet: Modal Sheet yang tidak terpotong tepi layar */}
+      {isTouchOrSmallScreen ? (
         <Sheet isOpen={isOpen} onClose={close} size="sm" labelledBy={titleId}>
-          <SheetHeader id={titleId} title="Pilih tanggal" onClose={close} />
-          <SheetBody>{calendarBody}</SheetBody>
+          <SheetHeader id={titleId} title="Pilih Tanggal" onClose={close} />
+          <SheetBody className="p-4 sm:p-5">{calendarBody}</SheetBody>
+          <SheetFooter className="p-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={close}
+              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-2xs transition-colors cursor-pointer"
+            >
+              Terapkan Tanggal
+            </button>
+          </SheetFooter>
         </Sheet>
       ) : (
-        /* Render Desktop/Tablet: FloatingPanel */
+        /* Render Desktop Lebar (>= 1024px): FloatingPanel menempel langsung ke tombol */
         <FloatingPanel
-          anchorRef={containerRef}
+          anchorRef={triggerRef}
           open={isOpen}
           onClose={close}
-          width={330}
+          width={340}
+          maxHeight={480}
           align={align}
         >
           <div className="p-4">{calendarBody}</div>

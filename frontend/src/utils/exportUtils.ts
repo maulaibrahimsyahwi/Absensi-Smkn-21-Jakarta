@@ -1,6 +1,12 @@
-import { nowWib } from "./date";
-import { SCHOOL_PROFILE } from "../constants/schoolProfile";
 import { getStatusPembinaan } from "../data/pelanggaranData";
+import {
+  applyOfficialPageFooters,
+  drawOfficialHeader,
+  drawOfficialSignatureBlock,
+  formatWibTimestamp,
+  getOfficialTableOptions,
+  loadSchoolLogoPng,
+} from "./officialPdfLayout";
 
 export interface PeriodeInfo {
   periodeMode?: string;
@@ -27,34 +33,11 @@ export const csvSafe = (val: unknown): string | number => {
   if (typeof val === "number") return val;
   if (val === null || val === undefined) return "";
   const str = String(val);
-  if (/^([=+@\t\r]|-.)/.test(str)) {
+  // Blokir formula Excel/CSV termasuk bila diawali spasi/tab/newline (AUD-16)
+  if (/^[\s]*([=+@\t\r\n]|-(?!\d+(\.\d+)?$))/.test(str)) {
     return `'${str}`;
   }
   return str;
-};
-
-/**
- * Helper penomoran halaman akurat setelah seluruh halaman tabel digambar oleh jsPDF
- */
-const addPageNumbers = (
-  doc: any,
-  label = "Sistem Absensi SMKN 21 Jakarta",
-): void => {
-  const totalPages = doc.internal.getNumberOfPages();
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  for (let i = 1; i <= totalPages; i++) {
-    doc.setPage(i);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.5);
-    doc.setTextColor(120);
-    doc.text(
-      `${label} - Halaman ${i} dari ${totalPages}`,
-      pageWidth / 2,
-      pageHeight - 8,
-      { align: "center" },
-    );
-  }
 };
 
 /**
@@ -141,19 +124,26 @@ export async function exportSpreadsheet(
     headers = [
       "No",
       "Waktu Kunjungan",
-      "NIS",
-      "Nama Siswa",
-      "Kelas",
-      "Keperluan Kunjungan",
+      "Kategori",
+      "NIS / Kontak",
+      "Nama Pengunjung",
+      "Kelas / Asal Instansi",
+      "Tujuan / Keperluan",
     ];
-    rows = filteredPerpus.map((item, index) => [
-      index + 1,
-      item.waktu,
-      item.nis || "-",
-      item.nama,
-      item.kelas,
-      item.keperluan,
-    ]);
+    rows = filteredPerpus.map((item, index) => {
+      const isTamu = item.tipe_pengunjung === "tamu" || item.siswa_id == null;
+      return [
+        index + 1,
+        item.waktu,
+        isTamu ? "Tamu Sekolah" : "Anggota Sekolah",
+        isTamu ? item.kontak_tamu || "-" : item.nis || "-",
+        item.nama,
+        isTamu
+          ? item.status_instansi || item.kelas || "Tamu Sekolah"
+          : item.kelas,
+        item.keperluan,
+      ];
+    });
   } else if (activeTab === "verifikasi_izin") {
     sheetName = "Verifikasi Izin";
     filename = `pengajuan_izin_sakit_${periodeTag}`;
@@ -276,9 +266,7 @@ export async function exportSpreadsheet(
   try {
     const XLSX = await import("xlsx");
     const sanitizedRows =
-      format === "csv"
-        ? rows.map((r) => r.map((c) => csvSafe(c)))
-        : rows;
+      format === "csv" ? rows.map((r) => r.map((c) => csvSafe(c))) : rows;
     const worksheetData = [headers, ...sanitizedRows];
     const worksheet = XLSX.utils.aoa_to_sheet(worksheetData);
 
@@ -382,24 +370,31 @@ export async function exportPdf(
     ]);
   } else if (activeTab === "riwayat_perpus") {
     title = "LOG KUNJUNGAN PERPUSTAKAAN SEKOLAH";
-    orientation = "portrait";
+    orientation = "landscape";
     filename = `riwayat_perpustakaan_${periodeTag}.pdf`;
     headers = [
       "No",
       "Waktu Kunjungan",
-      "NIS",
-      "Nama Siswa",
-      "Kelas",
-      "Keperluan",
+      "Kategori",
+      "NIS / Kontak",
+      "Nama Pengunjung",
+      "Kelas / Asal Instansi",
+      "Tujuan / Keperluan",
     ];
-    rows = filteredPerpus.map((item, index) => [
-      index + 1,
-      item.waktu,
-      item.nis || "-",
-      item.nama,
-      item.kelas,
-      item.keperluan,
-    ]);
+    rows = filteredPerpus.map((item, index) => {
+      const isTamu = item.tipe_pengunjung === "tamu" || item.siswa_id == null;
+      return [
+        index + 1,
+        item.waktu,
+        isTamu ? "Tamu Sekolah" : "Anggota Sekolah",
+        isTamu ? item.kontak_tamu || "-" : item.nis || "-",
+        item.nama,
+        isTamu
+          ? item.status_instansi || item.kelas || "Tamu Sekolah"
+          : item.kelas,
+        item.keperluan,
+      ];
+    });
   } else if (activeTab === "verifikasi_izin") {
     title = "LOG PENGAJUAN SURAT IZIN & SAKIT";
     orientation = "landscape";
@@ -481,7 +476,9 @@ export async function exportPdf(
     rows = dataList.map((item, index) => [
       index + 1,
       item.tanggal_waktu_formatted ||
-        (item.tanggal_waktu ? String(item.tanggal_waktu).substring(0, 16) : "-"),
+        (item.tanggal_waktu
+          ? String(item.tanggal_waktu).substring(0, 16)
+          : "-"),
       item.nis,
       item.nama_siswa || item.nama,
       item.kelas,
@@ -513,8 +510,12 @@ export async function exportPdf(
   }
 
   try {
-    const { default: jsPDF } = await import("jspdf");
-    const { default: autoTable } = await import("jspdf-autotable");
+    const [{ default: jsPDF }, { default: autoTable }, logoDataUrl] =
+      await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+        loadSchoolLogoPng(),
+      ]);
 
     const doc = new jsPDF({
       orientation,
@@ -522,78 +523,145 @@ export async function exportPdf(
       format: "a4",
     });
 
-    const pageWidth = doc.internal.pageSize.getWidth();
-
-    // KOP Surat Resmi SMKN 21 Jakarta
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10.5);
-    doc.text(
-      SCHOOL_PROFILE.provinsi,
-      pageWidth / 2,
-      12,
-      { align: "center" },
-    );
-    doc.setFontSize(9.5);
-    doc.text(SCHOOL_PROFILE.dinas, pageWidth / 2, 16.5, { align: "center" });
-    doc.setFontSize(13);
-    doc.text(SCHOOL_PROFILE.namaResmiKop, pageWidth / 2, 22.5, { align: "center" });
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.text(
-      SCHOOL_PROFILE.alamatKop,
-      pageWidth / 2,
-      27,
-      { align: "center" },
-    );
-
-    // Garis KOP Ganda
-    doc.setLineWidth(0.8);
-    doc.line(14, 30, pageWidth - 14, 30);
-    doc.setLineWidth(0.3);
-    doc.line(14, 31, pageWidth - 14, 31);
-
-    // Judul Dokumen
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text(title, pageWidth / 2, 38, { align: "center" });
-
-    // Metadata Periode & Tanggal Cetak
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.5);
-    doc.text(`Periode Rekapitulasi: ${periodeLabel}`, 14, 44);
-
-    doc.text(`Dicetak: ${nowWib()}`, pageWidth - 14, 44, {
-      align: "right",
+    const printedAt = formatWibTimestamp();
+    const startY = drawOfficialHeader(doc, {
+      title,
+      subtitle: `Periode Rekapitulasi: ${periodeLabel}`,
+      metaLeft: `Jumlah Data: ${rows.length.toLocaleString("id-ID")} baris`,
+      metaRight: `${printedAt}`,
+      logoDataUrl,
     });
 
-    // Render Tabel Resmi dengan autoTable
-    autoTable(doc, {
-      startY: 47,
-      head: [headers],
-      body: rows,
-      theme: "grid",
-      headStyles: {
-        fillColor: [30, 58, 138], // Navy Blue SMKN 21
-        textColor: [255, 255, 255],
-        fontStyle: "bold",
-        fontSize: 8,
-        halign: "center",
-        cellPadding: 2,
-      },
-      styles: {
-        fontSize: 7.5,
-        cellPadding: 1.8,
-        valign: "middle",
-        overflow: "linebreak",
-      },
-      alternateRowStyles: {
-        fillColor: [248, 250, 252],
-      },
-      margin: { left: 14, right: 14, bottom: 18 },
+    // Penjajaran kolom & baris jumlah khusus per jenis laporan
+    let columnStyles: Record<number, Record<string, any>> = {
+      0: { halign: "center", cellWidth: 10 },
+    };
+    let footRows: Array<Array<string | number>> | undefined = undefined;
+
+    if (activeTab === "rekap_siswa") {
+      columnStyles = {
+        0: { halign: "center", cellWidth: 9 },
+        1: { halign: "center", cellWidth: 22 },
+        2: { halign: "left" },
+        3: { halign: "center", cellWidth: 22 },
+        4: { halign: "center", cellWidth: 17 },
+        5: { halign: "center", cellWidth: 17 },
+        6: { halign: "center", cellWidth: 14 },
+        7: { halign: "center", cellWidth: 14 },
+        8: { halign: "center", cellWidth: 14 },
+        9: { halign: "center", cellWidth: 18, fontStyle: "bold" },
+        10: { halign: "center", cellWidth: 15 },
+        11: { halign: "center", cellWidth: 20 },
+      };
+      if (filteredSiswa.length > 0) {
+        const sum = (key: string) =>
+          filteredSiswa.reduce((acc, it) => acc + (Number(it[key]) || 0), 0);
+        footRows = [
+          [
+            "",
+            "",
+            "JUMLAH KESELURUHAN",
+            `${filteredSiswa.length} siswa`,
+            sum("tepat_waktu"),
+            sum("terlambat"),
+            sum("sakit"),
+            sum("izin"),
+            sum("alpa"),
+            sum("total_hadir"),
+            sum("kunjungan_perpus"),
+            "-",
+          ],
+        ];
+      }
+    } else if (activeTab === "riwayat_harian") {
+      columnStyles = {
+        0: { halign: "center", cellWidth: 10 },
+        1: { halign: "center", cellWidth: 34 },
+        2: { halign: "center", cellWidth: 24 },
+        3: { halign: "left" },
+        4: { halign: "center", cellWidth: 24 },
+        5: { halign: "center", cellWidth: 28 },
+      };
+    } else if (activeTab === "manajemen_piket") {
+      columnStyles = {
+        0: { halign: "center", cellWidth: 10 },
+        1: { halign: "left", cellWidth: 34 },
+        2: { halign: "left" },
+        3: { halign: "center", cellWidth: 34 },
+        4: { halign: "center", cellWidth: 28 },
+      };
+    } else if (activeTab === "pelanggaran_siswa") {
+      columnStyles = {
+        0: { halign: "center", cellWidth: 9 },
+        1: { halign: "center", cellWidth: 28 },
+        2: { halign: "center", cellWidth: 20 },
+        4: { halign: "center", cellWidth: 20 },
+        5: { halign: "center", cellWidth: 22 },
+        7: { halign: "center", cellWidth: 17, fontStyle: "bold" },
+      };
+    }
+
+    const tableBody =
+      rows.length > 0
+        ? rows
+        : [
+            [
+              {
+                content: "Tidak ada data tercatat pada periode ini.",
+                colSpan: headers.length,
+                styles: {
+                  halign: "center" as const,
+                  fontStyle: "italic" as const,
+                },
+              },
+            ],
+          ];
+
+    autoTable(
+      doc,
+      getOfficialTableOptions({
+        startY,
+        head: [headers],
+        body: tableBody,
+        ...(footRows
+          ? {
+              foot: footRows,
+              showFoot: "lastPage",
+              footStyles: { halign: "center" },
+              didParseCell: (hookData) => {
+                if (
+                  hookData.section === "foot" &&
+                  hookData.column.index === 2
+                ) {
+                  hookData.cell.styles.halign = "left";
+                }
+              },
+            }
+          : {}),
+        columnStyles,
+        styles: {
+          fontSize: orientation === "landscape" ? 8 : 8.5,
+        },
+        headStyles: {
+          fontSize: orientation === "landscape" ? 8 : 8.5,
+        },
+      }),
+    );
+
+    const lastY = (doc as any).lastAutoTable?.finalY ?? startY + 20;
+    const rightRole =
+      activeTab === "riwayat_perpus"
+        ? "Petugas Perpustakaan,"
+        : activeTab === "izin_piket" || activeTab === "pelanggaran_siswa"
+          ? "Guru Piket / Bid. Kesiswaan,"
+          : "Petugas Pengelola Presensi,";
+
+    drawOfficialSignatureBlock(doc, {
+      afterY: lastY,
+      rightRole,
     });
 
-    // Nomor halaman akurat setelah seluruh halaman dibuat
-    addPageNumbers(doc, "Sistem Absensi SMKN 21 Jakarta");
+    applyOfficialPageFooters(doc, title, printedAt);
 
     doc.save(filename);
   } catch (err) {
@@ -692,83 +760,82 @@ export async function exportPelanggaranDirect({
 
   if (format === "pdf") {
     try {
-      const { default: jsPDF } = await import("jspdf");
-      const { default: autoTable } = await import("jspdf-autotable");
+      const [{ default: jsPDF }, { default: autoTable }, logoDataUrl] =
+        await Promise.all([
+          import("jspdf"),
+          import("jspdf-autotable"),
+          loadSchoolLogoPng(),
+        ]);
 
       const doc = new jsPDF({
-        orientation: "landscape",
+        orientation: isRekapPoin ? "portrait" : "landscape",
         unit: "mm",
         format: "a4",
       });
-      const pageWidth = doc.internal.pageSize.getWidth();
 
-      // KOP Surat Resmi SMKN 21 Jakarta
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(10.5);
-      doc.text(
-        SCHOOL_PROFILE.provinsi,
-        pageWidth / 2,
-        12,
-        { align: "center" },
+      const printedAt = formatWibTimestamp();
+      const startY = drawOfficialHeader(doc, {
+        title,
+        subtitle: `Periode / Kategori: ${periodeLabel}`,
+        metaLeft: `Jumlah Data: ${rows.length.toLocaleString("id-ID")} catatan`,
+        metaRight: `${printedAt}`,
+        logoDataUrl,
+      });
+
+      const columnStyles: Record<number, Record<string, any>> = isRekapPoin
+        ? {
+            0: { halign: "center", cellWidth: 10 },
+            1: { halign: "center", cellWidth: 22 },
+            2: { halign: "left" },
+            3: { halign: "center", cellWidth: 22 },
+            4: { halign: "center", cellWidth: 24 },
+            5: { halign: "center", cellWidth: 22, fontStyle: "bold" },
+            6: { halign: "left", cellWidth: 42 },
+          }
+        : {
+            0: { halign: "center", cellWidth: 9 },
+            1: { halign: "center", cellWidth: 28 },
+            2: { halign: "center", cellWidth: 20 },
+            4: { halign: "center", cellWidth: 20 },
+            5: { halign: "center", cellWidth: 22 },
+            7: { halign: "center", cellWidth: 17, fontStyle: "bold" },
+          };
+
+      const tableBody =
+        rows.length > 0
+          ? rows
+          : [
+              [
+                {
+                  content: "Tidak ada catatan kedisiplinan pada periode ini.",
+                  colSpan: headers.length,
+                  styles: {
+                    halign: "center" as const,
+                    fontStyle: "italic" as const,
+                  },
+                },
+              ],
+            ];
+
+      autoTable(
+        doc,
+        getOfficialTableOptions({
+          startY,
+          head: [headers],
+          body: tableBody,
+          columnStyles,
+          styles: { fontSize: isRekapPoin ? 8.5 : 8 },
+          headStyles: { fontSize: isRekapPoin ? 8.5 : 8 },
+        }),
       );
-      doc.setFontSize(9.5);
-      doc.text(SCHOOL_PROFILE.dinas, pageWidth / 2, 16.5, { align: "center" });
-      doc.setFontSize(13);
-      doc.text(SCHOOL_PROFILE.namaResmiKop, pageWidth / 2, 22.5, {
-        align: "center",
-      });
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
-      doc.text(
-        SCHOOL_PROFILE.alamatKop,
-        pageWidth / 2,
-        27,
-        { align: "center" },
-      );
 
-      doc.setLineWidth(0.8);
-      doc.line(14, 30, pageWidth - 14, 30);
-      doc.setLineWidth(0.3);
-      doc.line(14, 31, pageWidth - 14, 31);
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.text(title, pageWidth / 2, 38, { align: "center" });
-
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8.5);
-      doc.text(`Periode / Kategori: ${periodeLabel}`, 14, 44);
-
-      doc.text(`Dicetak: ${nowWib()}`, pageWidth - 14, 44, {
-        align: "right",
+      const lastY = (doc as any).lastAutoTable?.finalY ?? startY + 20;
+      drawOfficialSignatureBlock(doc, {
+        afterY: lastY,
+        rightRole: "Wakil Kepala Sekolah Bid. Kesiswaan,",
       });
 
-      autoTable(doc, {
-        startY: 47,
-        head: [headers],
-        body: rows,
-        theme: "grid",
-        headStyles: {
-          fillColor: [190, 24, 93], // Rose/Wine SMKN 21 Pelanggaran
-          textColor: [255, 255, 255],
-          fontStyle: "bold",
-          fontSize: 8,
-          halign: "center",
-          cellPadding: 2,
-        },
-        styles: {
-          fontSize: 7.5,
-          cellPadding: 1.8,
-          valign: "middle",
-          overflow: "linebreak",
-        },
-        alternateRowStyles: {
-          fillColor: [255, 241, 242],
-        },
-        margin: { left: 14, right: 14, bottom: 18 },
-      });
-
-      addPageNumbers(doc, "Sistem Absensi SMKN 21 Jakarta");
+      applyOfficialPageFooters(doc, title, printedAt);
 
       doc.save(`${filename}.pdf`);
     } catch (err) {
@@ -778,9 +845,7 @@ export async function exportPelanggaranDirect({
     try {
       const XLSX = await import("xlsx");
       const sanitizedRows =
-        format === "csv"
-          ? rows.map((r) => r.map((c) => csvSafe(c)))
-          : rows;
+        format === "csv" ? rows.map((r) => r.map((c) => csvSafe(c))) : rows;
       const worksheetData = [headers, ...sanitizedRows];
       const worksheet = XLSX.utils.aoa_to_sheet(worksheetData);
       const colWidths = headers.map((h, colIdx) => {

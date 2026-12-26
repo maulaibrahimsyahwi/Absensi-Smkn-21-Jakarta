@@ -1,5 +1,13 @@
 import React from "react";
+import {
+  UsersDuotoneIcon,
+  CheckEmeraldDuotoneIcon,
+  ClockAmberDuotoneIcon,
+  SakitIzinRoseDuotoneIcon,
+  BookOpenDuotoneIcon,
+} from "../ui/ThemeIcons";
 import { useCountUp } from "../../hooks/useCountUp";
+import { useDelayedLoading } from "../../hooks/useDelayedLoading";
 import { Skeleton } from "../common/Skeleton";
 
 export interface DashboardStats {
@@ -12,20 +20,29 @@ export interface DashboardStats {
   [key: string]: unknown;
 }
 
-// Warna semantik hanya muncul sebagai titik kecil di samping label.
-const DOT = {
-  blue: "bg-blue-500",
-  emerald: "bg-emerald-500",
-  amber: "bg-amber-500",
-  rose: "bg-rose-500",
-  indigo: "bg-indigo-500",
+const TONE_STYLE = {
+  blue: {
+    tile: "bg-[#EEF5FF]",
+    Icon: UsersDuotoneIcon,
+  },
+  emerald: {
+    tile: "bg-[#E9FBF2]",
+    Icon: CheckEmeraldDuotoneIcon,
+  },
+  amber: {
+    tile: "bg-[#FFF7E8]",
+    Icon: ClockAmberDuotoneIcon,
+  },
+  rose: {
+    tile: "bg-[#FFEFF2]",
+    Icon: SakitIzinRoseDuotoneIcon,
+  },
+  indigo: {
+    tile: "bg-[#F3EEFF]",
+    Icon: BookOpenDuotoneIcon,
+  },
 } as const;
 
-/**
- * Pembungkus grid KPI: garis tipis antar-sel dibuat dari `gap-px` di atas
- * latar slate-200, sehingga tidak perlu border per kartu.
- * Pastikan jumlah sel memenuhi baris terakhir (pakai col-span bila perlu).
- */
 export function KpiGrid({
   className = "",
   children,
@@ -34,9 +51,7 @@ export function KpiGrid({
   children: React.ReactNode;
 }) {
   return (
-    <div
-      className={`grid w-full min-w-0 max-w-full gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 ${className}`}
-    >
+    <div className={`grid w-full min-w-0 max-w-full gap-3.5 ${className}`}>
       {children}
     </div>
   );
@@ -53,10 +68,8 @@ export function KpiCard({
 }: {
   label: string;
   value: number;
-  tone: keyof typeof DOT;
-  /** Dipertahankan agar pemanggil lama tidak error; tidak lagi dirender. */
+  tone: keyof typeof TONE_STYLE;
   icon?: React.ReactNode;
-  /** Dipertahankan untuk kompatibilitas; animasi bertahap sudah dihapus. */
   index?: number;
   loading?: boolean;
   hint?: string;
@@ -64,29 +77,35 @@ export function KpiCard({
   children?: React.ReactNode;
 }) {
   const n = useCountUp(value);
+  const showSkeleton = useDelayedLoading(loading, value > 0);
+  const style = TONE_STYLE[tone];
+  const Icon = style.Icon;
 
   return (
-    <div className={`bg-white p-3 sm:p-5 min-w-0 overflow-hidden ${className}`}>
-      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-        <span
-          aria-hidden
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[tone]}`}
-        />
-        <span className="text-xs text-slate-500 truncate">{label}</span>
+    <div
+      className={`rounded-[20px] ${style.tile} px-4 py-4 shadow-[0_6px_20px_rgba(37,99,235,0.045)] hover:-translate-y-0.5 transition-transform duration-150 min-w-0 overflow-hidden ${className}`}
+    >
+      <div className="flex items-center gap-2 min-w-0">
+        <Icon className="w-[18px] h-[18px] shrink-0" />
+        <span className="text-xs font-bold text-[#172554]/80 truncate">
+          {label}
+        </span>
       </div>
 
-      {loading ? (
-        <Skeleton className="mt-2 h-7 sm:h-8 w-16 sm:w-20" />
+      {showSkeleton ? (
+        <Skeleton className="mt-3 h-7 w-16" />
       ) : (
-        <p className="mt-1.5 text-xl sm:text-2xl lg:text-3xl font-semibold tabular-nums tracking-tight text-slate-900">
+        <p className="mt-2.5 text-[26px] font-extrabold tabular-nums tracking-tight text-[#172554] leading-none">
           {n.toLocaleString("id-ID")}
         </p>
       )}
 
-      {!loading && hint && (
-        <p className="mt-1 text-xs text-slate-500 truncate">{hint}</p>
+      {!showSkeleton && hint && (
+        <p className="mt-1.5 text-[11px] font-medium text-slate-500 truncate">
+          {hint}
+        </p>
       )}
-      {!loading && children}
+      {!showSkeleton && children}
     </div>
   );
 }

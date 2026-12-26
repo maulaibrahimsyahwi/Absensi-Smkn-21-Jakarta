@@ -18,7 +18,7 @@ export default function NotificationBanner({
   return (
     <div
       role="status"
-      className={`mx-5 mt-3 px-3 py-2 rounded-md border text-sm flex items-center justify-between gap-3 shrink-0 ${
+      className={`mx-5 mt-3 px-3.5 py-2.5 rounded-xl border text-sm flex items-center justify-between gap-3 shrink-0 ${
         isSuccess
           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
           : "bg-rose-50 text-rose-800 border-rose-200"

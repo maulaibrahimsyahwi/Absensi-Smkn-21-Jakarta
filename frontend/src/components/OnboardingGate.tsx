@@ -1,17 +1,9 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Lock,
-  KeyRound,
-  PenLine,
-  ShieldCheck,
-  CheckCircle2,
-  AlertCircle,
   Eye,
   EyeOff,
   LogOut,
   ArrowRight,
-  RotateCcw,
-  Undo2,
   Loader2,
   Check,
 } from "lucide-react";
@@ -27,11 +19,20 @@ import api from "../services/api";
 
 type Step = "password" | "signature";
 
+const inputCls =
+  "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-11 text-sm text-slate-900 placeholder:text-slate-400 transition-all hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-hidden";
+const labelCls = "mb-1.5 block text-xs font-bold text-slate-700";
+const eyeBtnCls =
+  "absolute right-1.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-xl text-slate-400 transition-colors hover:text-slate-700 cursor-pointer";
+
 export default function OnboardingGate(): React.JSX.Element | null {
   const { user, changePassword, saveSignature, logout } = useAuth();
 
   const [step, setStep] = useState<Step>("password");
-  const [isOnboardingCompleted, setIsOnboardingCompleted] = useState<boolean>(false);
+  const [isOnboardingCompleted, setIsOnboardingCompleted] =
+    useState<boolean>(false);
+  const [awaitingSignature, setAwaitingSignature] = useState<boolean>(false);
+  const [savingDone, setSavingDone] = useState<boolean>(false);
   const [oldPassword, setOldPassword] = useState<string>("");
   const [newPassword, setNewPassword] = useState<string>("");
   const [confirmPassword, setConfirmPassword] = useState<string>("");
@@ -50,7 +51,24 @@ export default function OnboardingGate(): React.JSX.Element | null {
 
   // Cek apakah akun perlu melewati Onboarding Gate
   const mustChangePassword = Boolean(user?.must_change_password);
-  const needsOnboarding = Boolean(user && !isOnboardingCompleted && (mustChangePassword || step === "signature"));
+  const hasSignature = Boolean(user?.has_signature || user?.tanda_tangan);
+  const needsOnboarding = Boolean(
+    user &&
+    !isOnboardingCompleted &&
+    (mustChangePassword || awaitingSignature || step === "signature"),
+  );
+
+  // Reset state onboarding saat berganti akun pada tab yang sama
+  useEffect(() => {
+    setStep("password");
+    setIsOnboardingCompleted(false);
+    setAwaitingSignature(false);
+    setSavingDone(false);
+    setNewPassword("");
+    setConfirmPassword("");
+    setErrorMsg("");
+    setSuccessMsg("");
+  }, [user?.id]);
 
   useEffect(() => {
     if (!mustChangePassword) return;
@@ -77,6 +95,7 @@ export default function OnboardingGate(): React.JSX.Element | null {
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || savingDone) return;
     setErrorMsg("");
     setSuccessMsg("");
 
@@ -88,25 +107,41 @@ export default function OnboardingGate(): React.JSX.Element | null {
 
     if (!checkResult.valid) {
       setErrorMsg(
-        checkResult.error || "Kata sandi belum memenuhi kriteria keamanan."
+        checkResult.error || "Kata sandi belum memenuhi kriteria keamanan.",
       );
       return;
     }
 
+    const needSigStep = !hasSignature;
     setLoading(true);
+    if (needSigStep) {
+      // Kunci gate tetap terbuka selama transisi changePassword -> langkah tanda tangan
+      setAwaitingSignature(true);
+    }
     try {
       const res = await changePassword(currentPw, newPassword.trim());
       if (res.success) {
         consumeFirstLoginSecret();
         setSuccessMsg("Kata sandi berhasil diperbarui!");
-        setTimeout(() => {
-          setSuccessMsg("");
-          setStep("signature");
-        }, 800);
+        if (needSigStep) {
+          setTimeout(() => {
+            setSuccessMsg("");
+            setStep("signature");
+          }, 800);
+        } else {
+          // Akun sudah memiliki tanda tangan digital di server -> langsung selesaikan aktivasi
+          setSavingDone(true);
+          setTimeout(() => {
+            setIsOnboardingCompleted(true);
+            setStep("password");
+          }, 600);
+        }
       } else {
+        setAwaitingSignature(false);
         setErrorMsg(res.message || "Gagal mengubah kata sandi.");
       }
     } catch {
+      setAwaitingSignature(false);
       setErrorMsg("Terjadi gangguan koneksi saat memperbarui kata sandi.");
     } finally {
       setLoading(false);
@@ -114,7 +149,7 @@ export default function OnboardingGate(): React.JSX.Element | null {
   };
 
   const handleSignatureSubmit = async () => {
-    if (!sigRef.current) return;
+    if (loading || savingDone || !sigRef.current) return;
     const dataUrl = sigRef.current.toDataURL();
     if (!dataUrl) {
       setErrorMsg("Goreskan tanda tangan digital Anda terlebih dahulu.");
@@ -124,13 +159,16 @@ export default function OnboardingGate(): React.JSX.Element | null {
     setLoading(true);
     setErrorMsg("");
     try {
-      const res = await saveSignature(dataUrl);
+      // Sertakan kata sandi baru dari Langkah 1 agar aman bila akun siswa sudah memiliki tanda tangan sebelumnya
+      const res = await saveSignature(dataUrl, newPassword.trim() || undefined);
       if (res.success) {
+        setSavingDone(true);
         setSuccessMsg("Tanda tangan digital berhasil disimpan!");
         if (user?.role === "siswa") {
           api.post("/siswa/privacy_consent").catch(() => {});
         }
         setTimeout(() => {
+          setAwaitingSignature(false);
           setIsOnboardingCompleted(true);
           setStep("password");
         }, 600);
@@ -148,359 +186,357 @@ export default function OnboardingGate(): React.JSX.Element | null {
     user?.role === "siswa"
       ? "Siswa"
       : user?.role === "admin"
-      ? "Administrator"
-      : "Guru Piket";
+        ? "Administrator"
+        : user?.role === "perpus"
+          ? "Petugas Perpustakaan"
+          : "Guru Piket";
+
+  // Kekuatan kata sandi: 4 segmen, warna mengikuti skor
+  const strengthSegments =
+    checkResult.score <= 1
+      ? 1
+      : checkResult.score === 2
+        ? 2
+        : checkResult.score === 3
+          ? 3
+          : 4;
+  const strengthColor =
+    checkResult.score <= 1
+      ? "bg-rose-500"
+      : checkResult.score === 2
+        ? "bg-amber-500"
+        : checkResult.score === 3
+          ? "bg-slate-700"
+          : "bg-emerald-500";
+  const strengthLabel =
+    checkResult.score <= 1
+      ? "Lemah"
+      : checkResult.score === 2
+        ? "Cukup"
+        : checkResult.score === 3
+          ? "Baik"
+          : "Kuat";
+
+  const stepDone = step === "signature";
 
   return (
-    <div className="fixed inset-0 z-[9999] flex flex-col bg-slate-900/90 backdrop-blur-md overflow-y-auto animate-in fade-in duration-300">
-      {/* Header bar */}
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-700/80 bg-slate-900/95 px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600/20 border border-blue-500/30 text-blue-400">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-sm font-semibold text-white sm:text-base leading-tight">
-              Aktivasi Akun SMKN 21
-            </h1>
-            <p className="text-xs text-slate-400">
-              {user?.nama} ({roleLabel})
-            </p>
-          </div>
+    <div
+      className="fixed inset-0 z-[9999] flex flex-col overflow-y-auto bg-white animate-in fade-in duration-200"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Aktivasi akun"
+    >
+      {/* Header */}
+      <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+        <div className="min-w-0">
+          <h1 className="text-sm font-semibold leading-tight text-slate-900">
+            Aktivasi akun
+          </h1>
+          <p className="truncate text-xs text-slate-500">
+            {user?.nama} · {roleLabel}
+          </p>
         </div>
 
         <button
           type="button"
           onClick={logout}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
           title="Keluar dari akun ini"
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 shadow-2xs transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
         >
           <LogOut className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Keluar</span>
+          <span>Keluar</span>
         </button>
       </header>
 
-      {/* Progress stepper */}
-      <div className="w-full max-w-lg mx-auto px-4 pt-6 pb-2">
-        <div className="flex items-center justify-between text-xs font-medium">
-          <div
-            className={`flex items-center gap-2 ${
-              step === "password"
-                ? "text-blue-400 font-semibold"
-                : "text-emerald-400"
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-4 py-8 sm:py-12">
+        {/* Langkah */}
+        <ol
+          className="mb-8 grid grid-cols-2 gap-3 text-xs"
+          aria-label="Langkah aktivasi"
+        >
+          <li
+            aria-current={step === "password" ? "step" : undefined}
+            className={`border-t-2 pt-2 ${
+              stepDone
+                ? "border-emerald-500 text-slate-500"
+                : "border-blue-600 font-semibold text-blue-700"
             }`}
           >
-            <span
-              className={`flex h-6 w-6 items-center justify-center rounded-full text-xs ${
-                step === "password"
-                  ? "bg-blue-600 text-white"
-                  : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
-              }`}
-            >
-              {step === "signature" ? <Check className="h-3.5 w-3.5" /> : "1"}
-            </span>
-            <span>Ubah Kata Sandi</span>
-          </div>
-
-          <div
-            className={`h-0.5 flex-1 mx-3 ${
-              step === "signature" ? "bg-emerald-500/40" : "bg-slate-700"
-            }`}
-          />
-
-          <div
-            className={`flex items-center gap-2 ${
-              step === "signature"
-                ? "text-blue-400 font-semibold"
-                : "text-slate-400"
-            }`}
-          >
-            <span
-              className={`flex h-6 w-6 items-center justify-center rounded-full text-xs ${
-                step === "signature"
-                  ? "bg-blue-600 text-white"
-                  : "bg-slate-800 text-slate-400 border border-slate-700"
-              }`}
-            >
-              2
-            </span>
-            <span>Tanda Tangan Digital</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Container */}
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/95 p-5 sm:p-7 shadow-2xl">
-          {errorMsg && (
-            <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
-              <AlertCircle className="h-4 w-4 flex-shrink-0 text-rose-400 mt-0.5" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {successMsg && (
-            <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300">
-              <CheckCircle2 className="h-4 w-4 flex-shrink-0 text-emerald-400 mt-0.5" />
-              <span>{successMsg}</span>
-            </div>
-          )}
-
-          {step === "password" ? (
-            /* STEP 1: UBAH KATA SANDI */
-            <form onSubmit={handlePasswordSubmit} className="space-y-4">
-              <div>
-                <div className="inline-flex items-center gap-2 rounded-lg bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-400 mb-2 border border-blue-500/20">
-                  <KeyRound className="h-3.5 w-3.5" />
-                  <span>Langkah 1 dari 2</span>
-                </div>
-                <h2 className="text-lg font-bold text-white tracking-tight">
-                  Buat Kata Sandi Baru Pribadi
-                </h2>
-                <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                  Kata sandi akun Anda masih menggunakan bawaan sekolah (NIS / NIP).
-                  Demi keamanan dan privasi data UU PDP, Anda wajib membuat kata sandi baru yang aman.
-                </p>
-              </div>
-
-              {/* Input Kata Sandi Saat Ini */}
-              {!isSecretStashed && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                    Kata Sandi Saat Ini (Bawaan)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showOldPass ? "text" : "password"}
-                      value={oldPassword}
-                      onChange={(e) => setOldPassword(e.target.value)}
-                      placeholder="Masukkan kata sandi saat ini / NIS / NIP"
-                      className="w-full rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 pr-10"
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowOldPass(!showOldPass)}
-                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200"
-                    >
-                      {showOldPass ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
+            <span className="flex items-center gap-1.5">
+              {stepDone ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <span className="tabular-nums text-slate-400">1</span>
               )}
+              Kata sandi
+            </span>
+          </li>
+          <li
+            aria-current={step === "signature" ? "step" : undefined}
+            className={`border-t-2 pt-2 ${
+              stepDone
+                ? "border-blue-600 font-semibold text-blue-700"
+                : hasSignature
+                  ? "border-emerald-500 text-slate-500"
+                  : "border-slate-200 text-slate-400"
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              {hasSignature && !stepDone ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <span className="tabular-nums text-slate-400">2</span>
+              )}
+              {hasSignature && !stepDone
+                ? "Tanda tangan (tersimpan)"
+                : "Tanda tangan"}
+            </span>
+          </li>
+        </ol>
 
-              {/* Input Kata Sandi Baru */}
+        {errorMsg && (
+          <div
+            role="alert"
+            className="mb-5 flex items-start gap-2.5 border-l-2 border-rose-500 bg-rose-50/60 py-2 pl-3 pr-2 text-sm text-rose-700"
+          >
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {successMsg && (
+          <div
+            role="status"
+            className="mb-5 flex items-start gap-2.5 border-l-2 border-emerald-500 bg-emerald-50/60 py-2 pl-3 pr-2 text-sm text-emerald-700"
+          >
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        {step === "password" ? (
+          /* LANGKAH 1: UBAH KATA SANDI */
+          <form onSubmit={handlePasswordSubmit} className="space-y-5">
+            <div>
+              <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+                Buat kata sandi baru
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
+                Kata sandi Anda masih bawaan sekolah (NIS / NIP). Demi keamanan
+                data sesuai UU PDP, buat kata sandi pribadi yang baru.
+              </p>
+            </div>
+
+            {/* Kata sandi saat ini */}
+            {!isSecretStashed && (
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Kata Sandi Baru
+                <label htmlFor="onb-old-pass" className={labelCls}>
+                  Kata sandi saat ini
                 </label>
                 <div className="relative">
                   <input
-                    type={showNewPass ? "text" : "password"}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder={`Minimal ${PASSWORD_MIN} karakter (huruf besar, kecil, angka)`}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 pr-10"
+                    id="onb-old-pass"
+                    type={showOldPass ? "text" : "password"}
+                    value={oldPassword}
+                    onChange={(e) => setOldPassword(e.target.value)}
+                    placeholder="Kata sandi bawaan / NIS / NIP"
+                    autoComplete="current-password"
+                    className={inputCls}
                     required
                   />
                   <button
                     type="button"
-                    onClick={() => setShowNewPass(!showNewPass)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200"
+                    onClick={() => setShowOldPass(!showOldPass)}
+                    aria-label={
+                      showOldPass
+                        ? "Sembunyikan kata sandi"
+                        : "Tampilkan kata sandi"
+                    }
+                    className={eyeBtnCls}
                   >
-                    {showNewPass ? (
+                    {showOldPass ? (
                       <EyeOff className="h-4 w-4" />
                     ) : (
                       <Eye className="h-4 w-4" />
                     )}
                   </button>
                 </div>
+              </div>
+            )}
 
-                {/* Score bar */}
-                {newPassword.length > 0 && (
-                  <div className="mt-2">
-                    <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            {/* Kata sandi baru */}
+            <div>
+              <label htmlFor="onb-new-pass" className={labelCls}>
+                Kata sandi baru
+              </label>
+              <div className="relative">
+                <input
+                  id="onb-new-pass"
+                  type={showNewPass ? "text" : "password"}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder={`Minimal ${PASSWORD_MIN} karakter`}
+                  autoComplete="new-password"
+                  className={inputCls}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPass(!showNewPass)}
+                  aria-label={
+                    showNewPass
+                      ? "Sembunyikan kata sandi"
+                      : "Tampilkan kata sandi"
+                  }
+                  className={eyeBtnCls}
+                >
+                  {showNewPass ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+
+              {/* Kekuatan */}
+              {newPassword.length > 0 && (
+                <div className="mt-2.5 flex items-center gap-3">
+                  <div
+                    className="grid flex-1 grid-cols-4 gap-1"
+                    aria-hidden="true"
+                  >
+                    {[1, 2, 3, 4].map((n) => (
                       <div
-                        className={`h-full transition-all duration-300 ${
-                          checkResult.score <= 1
-                            ? "w-1/4 bg-rose-500"
-                            : checkResult.score === 2
-                            ? "w-2/4 bg-amber-500"
-                            : checkResult.score === 3
-                            ? "w-3/4 bg-blue-500"
-                            : "w-full bg-emerald-500"
+                        key={n}
+                        className={`h-1 rounded-full transition-colors duration-200 ${
+                          n <= strengthSegments ? strengthColor : "bg-slate-100"
                         }`}
                       />
-                    </div>
+                    ))}
                   </div>
-                )}
-              </div>
-
-              {/* Input Konfirmasi Kata Sandi */}
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Ulangi Kata Sandi Baru
-                </label>
-                <div className="relative">
-                  <input
-                    type={showConfirmPass ? "text" : "password"}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Ketik ulang kata sandi baru"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 pr-10"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPass(!showConfirmPass)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200"
-                  >
-                    {showConfirmPass ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
+                  <span className="w-12 text-right text-xs text-slate-500">
+                    {strengthLabel}
+                  </span>
                 </div>
-              </div>
+              )}
+            </div>
 
-              {/* Indikator Persyaratan Keamanan */}
-              <div className="rounded-xl border border-slate-800 bg-slate-800/50 p-3 space-y-1.5">
-                <span className="text-[11px] font-semibold text-slate-300 block mb-1">
-                  Kriteria Keamanan Kata Sandi:
-                </span>
-                {checkResult.rules.map((rule) => (
-                  <div
-                    key={rule.id}
-                    className={`flex items-center gap-2 text-[11px] ${
-                      rule.passed ? "text-emerald-400" : "text-slate-400"
-                    }`}
-                  >
-                    <div
-                      className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] ${
-                        rule.passed
-                          ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
-                          : "bg-slate-700/60 text-slate-400"
-                      }`}
-                    >
-                      {rule.passed ? "✓" : "•"}
-                    </div>
-                    <span>{rule.label}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2">
-                <Button
-                  type="submit"
-                  variant="primary"
-                  className="w-full justify-center py-2.5 text-xs font-semibold"
-                  disabled={loading || !checkResult.valid}
-                  icon={
-                    loading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ArrowRight className="h-4 w-4" />
-                    )
-                  }
-                >
-                  {loading ? "Menyimpan Kata Sandi..." : "Simpan & Lanjut ke Tanda Tangan"}
-                </Button>
-              </div>
-            </form>
-          ) : (
-            /* STEP 2: TANDA TANGAN DIGITAL */
-            <div className="space-y-4">
-              <div>
-                <div className="inline-flex items-center gap-2 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-400 mb-2 border border-emerald-500/20">
-                  <PenLine className="h-3.5 w-3.5" />
-                  <span>Langkah 2 dari 2</span>
-                </div>
-                <h2 className="text-lg font-bold text-white tracking-tight">
-                  Bubuhkan Tanda Tangan Digital
-                </h2>
-                <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                  Tanda tangan digital ini akan digunakan secara sah untuk verifikasi surat izin,
-                  rekapitulasi presensi, dan berkas kedisiplinan sekolah.
-                </p>
-              </div>
-
-              {/* Area Pad Tanda Tangan */}
-              <div className="rounded-2xl border border-slate-700 bg-white p-2">
-                <SignaturePad
-                  ref={sigRef}
-                  onChange={setIsSigValid}
-                  className="h-56 sm:h-64"
+            {/* Ulangi kata sandi */}
+            <div>
+              <label htmlFor="onb-confirm-pass" className={labelCls}>
+                Ulangi kata sandi baru
+              </label>
+              <div className="relative">
+                <input
+                  id="onb-confirm-pass"
+                  type={showConfirmPass ? "text" : "password"}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Ketik ulang kata sandi baru"
+                  autoComplete="new-password"
+                  className={inputCls}
+                  required
                 />
-              </div>
-
-              {/* Tombol aksi pad */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="border-slate-700 text-slate-300 hover:bg-slate-800"
-                    icon={<Undo2 className="h-3.5 w-3.5" />}
-                    onClick={() => sigRef.current?.undo()}
-                  >
-                    Urungkan
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="border-slate-700 text-slate-300 hover:bg-slate-800"
-                    icon={<RotateCcw className="h-3.5 w-3.5" />}
-                    onClick={() => sigRef.current?.clear()}
-                  >
-                    Bersihkan
-                  </Button>
-                </div>
-
-                <span
-                  className={`text-[11px] font-medium ${
-                    isSigValid ? "text-emerald-400" : "text-amber-400"
-                  }`}
-                >
-                  {isSigValid ? "Tanda tangan valid ✓" : "Goreskan tanda tangan"}
-                </span>
-              </div>
-
-              {/* Deklarasi Persetujuan UU PDP No. 27/2022 */}
-              <div className="rounded-xl border border-blue-500/20 bg-blue-500/10 p-3 text-[11px] text-blue-300 leading-relaxed">
-                <span className="font-semibold text-blue-200">Persetujuan UU PDP (No. 27/2022 Pasal 22 & 25):</span> Dengan menyimpan data ini, saya menyetujui pemrosesan data pribadi dan biometrik wajah untuk keperluan presensi dan verifikasi administrasi resmi SMKN 21 Jakarta.
-              </div>
-
-              {/* Tombol submit akhir */}
-              <div className="pt-2">
-                <Button
+                <button
                   type="button"
-                  variant="primary"
-                  className="w-full justify-center py-2.5 text-xs font-semibold"
-                  disabled={loading || !isSigValid}
-                  onClick={handleSignatureSubmit}
-                  icon={
-                    loading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Check className="h-4 w-4" />
-                    )
+                  onClick={() => setShowConfirmPass(!showConfirmPass)}
+                  aria-label={
+                    showConfirmPass
+                      ? "Sembunyikan kata sandi"
+                      : "Tampilkan kata sandi"
                   }
+                  className={eyeBtnCls}
                 >
-                  {loading ? "Menyimpan Data..." : "Simpan & Masuk ke Aplikasi"}
-                </Button>
+                  {showConfirmPass ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
               </div>
             </div>
-          )}
-        </div>
+
+            {/* Kriteria */}
+            <ul
+              className="space-y-1.5 border-t border-slate-100 pt-4"
+              aria-label="Kriteria kata sandi"
+            >
+              {checkResult.rules.map((rule) => (
+                <li
+                  key={rule.id}
+                  className={`flex items-center gap-2 text-xs ${
+                    rule.passed ? "text-slate-900" : "text-slate-400"
+                  }`}
+                >
+                  {rule.passed ? (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <span className="grid h-3.5 w-3.5 shrink-0 place-items-center">
+                      <span className="h-1 w-1 rounded-full bg-slate-300" />
+                    </span>
+                  )}
+                  <span>{rule.label}</span>
+                </li>
+              ))}
+            </ul>
+
+            <Button
+              type="submit"
+              variant="primary"
+              className="w-full justify-center py-2.5 text-sm font-medium"
+              disabled={loading || savingDone || !checkResult.valid}
+            >
+              {loading
+                ? "Menyimpan kata sandi..."
+                : hasSignature
+                  ? "Simpan & masuk ke aplikasi"
+                  : "Simpan & lanjut"}
+            </Button>
+          </form>
+        ) : (
+          /* LANGKAH 2: TANDA TANGAN DIGITAL */
+          <div className="space-y-5">
+            <div>
+              <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+                Bubuhkan tanda tangan
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
+                Tanda tangan ini dipakai untuk verifikasi surat izin, rekap
+                presensi, dan berkas kedisiplinan sekolah.
+              </p>
+            </div>
+
+            {/* Pad */}
+            <div className="w-full">
+              <SignaturePad
+                ref={sigRef}
+                onChange={setIsSigValid}
+                className="h-52 sm:h-64"
+              />
+            </div>
+
+            {/* Persetujuan UU PDP */}
+            <p className="border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-500">
+              <span className="font-medium text-slate-700">
+                Persetujuan UU PDP (No. 27/2022 Pasal 22 &amp; 25).
+              </span>{" "}
+              Dengan menyimpan data ini, saya menyetujui pemrosesan data pribadi
+              dan biometrik wajah untuk keperluan presensi dan verifikasi
+              administrasi resmi SMKN 21 Jakarta.
+            </p>
+
+            <Button
+              type="button"
+              variant="primary"
+              className="w-full justify-center py-2.5 text-sm font-medium"
+              disabled={loading || savingDone || !isSigValid}
+              onClick={handleSignatureSubmit}
+            >
+              {loading || savingDone
+                ? "Menyimpan data..."
+                : "Simpan & masuk ke aplikasi"}
+            </Button>
+          </div>
+        )}
       </main>
     </div>
   );
 }
-

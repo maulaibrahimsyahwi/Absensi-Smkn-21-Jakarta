@@ -292,9 +292,13 @@ export default function ModalPresensiManual({
             </Field>
 
             {/* Catatan Tambahan */}
-            <Field label="Catatan Saksi Petugas Piket (Opsional)">
+            <Field
+              label="Catatan Saksi Petugas Piket (Opsional)"
+              hint={`${catatan.length}/200 karakter`}
+            >
               <textarea
                 rows={2}
+                maxLength={200}
                 value={catatan}
                 onChange={(e) => setCatatan(e.target.value)}
                 placeholder="Rincian kondisi fisik / saksi guru piket yang bertugas..."

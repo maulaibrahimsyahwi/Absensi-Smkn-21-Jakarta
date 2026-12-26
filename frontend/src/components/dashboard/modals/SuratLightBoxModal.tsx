@@ -24,6 +24,7 @@ export default function SuratLightboxModal({
 }: SuratLightboxModalProps) {
   const [zoomed, setZoomed] = useState(false);
   const [blobUrl, setBlobUrl] = useState<string>("");
+  const [isPdfDoc, setIsPdfDoc] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasError, setHasError] = useState(false);
 
@@ -33,16 +34,23 @@ export default function SuratLightboxModal({
 
     if (!item?.surat_bukti) {
       setBlobUrl("");
+      setIsPdfDoc(false);
       return;
     }
 
     const rawSrc = getFileUrl(item.surat_bukti);
+    const looksLikePdf =
+      rawSrc.startsWith("data:application/pdf") ||
+      item.surat_bukti.toLowerCase().split("?")[0].endsWith(".pdf");
+    setIsPdfDoc(looksLikePdf);
+
     if (rawSrc.startsWith("data:") || rawSrc.startsWith("blob:")) {
       setBlobUrl(rawSrc);
       return;
     }
 
     let isMounted = true;
+    let createdObjectUrl = "";
     setLoading(true);
 
     // Ambil dokumen via axios dengan baseURL kosong agar mengarah ke /static/uploads/... bukan /api/static/...
@@ -50,20 +58,17 @@ export default function SuratLightboxModal({
       .get(rawSrc, { baseURL: "", responseType: "blob" })
       .then((res) => {
         if (!isMounted) return;
-        const objectUrl = URL.createObjectURL(res.data);
-        setBlobUrl(objectUrl);
+        const mime = (res.data as Blob | undefined)?.type || "";
+        if (mime === "application/pdf") {
+          setIsPdfDoc(true);
+        }
+        createdObjectUrl = URL.createObjectURL(res.data);
+        setBlobUrl(createdObjectUrl);
       })
       .catch(() => {
         if (!isMounted) return;
-        // Fallback: sertakan token pada URL langsung jika fetch blob gagal
-        const token =
-          localStorage.getItem("smkn21_auth_token") ||
-          localStorage.getItem("token") ||
-          "";
-        const tokenizedUrl = token
-          ? `${rawSrc}${rawSrc.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
-          : rawSrc;
-        setBlobUrl(tokenizedUrl);
+        // Fallback jika fetch blob gagal: gunakan rawSrc langsung (mengandung ?sig= jika signed)
+        setBlobUrl(rawSrc);
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -71,20 +76,14 @@ export default function SuratLightboxModal({
 
     return () => {
       isMounted = false;
-      if (blobUrl && blobUrl.startsWith("blob:")) {
-        URL.revokeObjectURL(blobUrl);
+      if (createdObjectUrl) {
+        URL.revokeObjectURL(createdObjectUrl);
       }
     };
   }, [item?.surat_bukti]);
 
-  const token =
-    localStorage.getItem("smkn21_auth_token") ||
-    localStorage.getItem("token") ||
-    "";
   const rawUrl = item ? getFileUrl(item.surat_bukti) : "";
-  const externalTabUrl = token
-    ? `${rawUrl}${rawUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
-    : rawUrl;
+  const externalTabUrl = blobUrl || rawUrl;
 
   return (
     <Sheet
@@ -121,6 +120,12 @@ export default function SuratLightboxModal({
                   Buka langsung di tab baru
                 </a>
               </div>
+            ) : isPdfDoc ? (
+              <iframe
+                src={blobUrl}
+                title={`Dokumen PDF surat keterangan ${item.nama}`}
+                className="w-full h-[68dvh] rounded-xl border border-slate-200 bg-white shadow-xs"
+              />
             ) : (
               <img
                 src={blobUrl}
@@ -144,20 +149,22 @@ export default function SuratLightboxModal({
             >
               <ExternalLink className="h-4 w-4" /> Tab baru
             </a>
-            <Button
-              variant="primary"
-              disabled={loading || hasError}
-              icon={
-                zoomed ? (
-                  <ZoomOut className="h-4 w-4" />
-                ) : (
-                  <ZoomIn className="h-4 w-4" />
-                )
-              }
-              onClick={() => setZoomed((z) => !z)}
-            >
-              {zoomed ? "Perkecil" : "Perbesar"}
-            </Button>
+            {!isPdfDoc && (
+              <Button
+                variant="primary"
+                disabled={loading || hasError}
+                icon={
+                  zoomed ? (
+                    <ZoomOut className="h-4 w-4" />
+                  ) : (
+                    <ZoomIn className="h-4 w-4" />
+                  )
+                }
+                onClick={() => setZoomed((z) => !z)}
+              >
+                {zoomed ? "Perkecil" : "Perbesar"}
+              </Button>
+            )}
           </SheetFooter>
         </>
       )}

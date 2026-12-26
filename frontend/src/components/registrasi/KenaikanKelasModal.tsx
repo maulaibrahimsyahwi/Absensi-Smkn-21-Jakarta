@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import api from "../../services/api";
-import { KELAS_GROUPS_DROPDOWN } from "../../constants/schoolData";
+import { useKelasList } from "../../hooks/useKelasList";
 import CustomDropdown, { DropdownGroup } from "../CustomDropdown";
 import Sheet, { SheetBody, SheetFooter, SheetHeader } from "../ui/Sheet";
 import Button from "../ui/Button";
@@ -40,6 +40,7 @@ export default function KenaikanKelasModal({
   onSuccess,
   siswaList = [],
 }: KenaikanKelasModalProps) {
+  const { kelasGroupsDropdown } = useKelasList();
   const [aksi, setAksi] = useState<"naik_kelas" | "lulus">("naik_kelas");
   const [kelasAsal, setKelasAsal] = useState("");
   const [kelasTujuan, setKelasTujuan] = useState("");
@@ -86,18 +87,18 @@ export default function KenaikanKelasModal({
 
   const asalGroups = useMemo(
     () =>
-      filterGroups(KELAS_GROUPS_DROPDOWN, (k) =>
+      filterGroups(kelasGroupsDropdown, (k) =>
         aksi === "lulus"
           ? parseKelas(k)?.tingkat === "XII"
           : parseKelas(k)?.tingkat !== "XII",
       ),
-    [aksi],
+    [aksi, kelasGroupsDropdown],
   );
 
   const tujuanGroups = useMemo(
     () =>
       filterGroups(
-        KELAS_GROUPS_DROPDOWN,
+        kelasGroupsDropdown,
         (k) =>
           Boolean(asal) &&
           parseKelas(k)?.tingkat ===
@@ -105,7 +106,7 @@ export default function KenaikanKelasModal({
               ? parseKelas(nextKelas(kelasAsal)!)!.tingkat
               : undefined),
       ),
-    [asal, kelasAsal],
+    [asal, kelasAsal, kelasGroupsDropdown],
   );
 
   const apply = async () => {

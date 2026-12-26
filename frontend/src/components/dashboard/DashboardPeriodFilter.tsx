@@ -1,6 +1,5 @@
 import React from "react";
-import { Link } from "react-router-dom";
-import { ArrowLeft, ClipboardCheck, Building2 } from "lucide-react";
+import { BarChartDuotoneIcon, ReportDocDuotoneIcon } from "../ui/ThemeIcons";
 import CustomDropdown, { DropdownOption } from "../CustomDropdown";
 import ExportMenu, { EXPORT_FORMATS, ExportOption } from "../ui/ExportMenu";
 import SegmentedControl, { SegmentedOption } from "../ui/SegmentedControl";
@@ -37,7 +36,7 @@ const MODE_OPTIONS: SegmentedOption<"bulan" | "tahun">[] = [
 ];
 
 const outlineBtn =
-  "inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 sm:px-3 text-xs sm:text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer sm:w-auto min-w-0";
+  "inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-full bg-[#EEF5FF] hover:bg-[#DCEAFE] px-4 text-xs sm:text-sm font-bold text-[#2563EB] transition-colors cursor-pointer sm:w-auto min-w-0";
 
 export default function DashboardPeriodFilter({
   periodeMode,
@@ -52,36 +51,28 @@ export default function DashboardPeriodFilter({
   onExport,
   onOpenSudin,
   isPiket = false,
-  backTarget,
 }: DashboardPeriodFilterProps) {
   const currentMode = periodeMode === "tahun" ? "tahun" : "bulan";
   const periodText =
     currentMode === "bulan"
       ? `${namaBulanTerpilih} ${selectedTahun}`
       : `Tahun ${selectedTahun}`;
-  const hasExtraAction = isPiket || Boolean(onOpenSudin);
+  const hasExtraAction = Boolean(onOpenSudin);
 
   return (
-    <>
+    <div className="bg-white rounded-[22px] border border-white/95 shadow-[0_12px_32px_rgba(37,99,235,0.065),0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden min-w-0">
       {/* Judul + aksi */}
-      <div className="flex w-full min-w-0 max-w-full flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="p-5 sm:p-6 flex w-full min-w-0 max-w-full flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-center gap-3">
-          <Link
-            to={backTarget || (isPiket ? "/portal-piket" : "/portal-admin")}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
-            title="Kembali ke Beranda Portal"
-            aria-label="Kembali ke Beranda Portal"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
+          <BarChartDuotoneIcon className="w-7 h-7 shrink-0" />
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-semibold leading-tight tracking-tight text-slate-900 sm:text-xl truncate">
-              {isPiket ? "Rekapitulasi piket" : "Rekapitulasi presensi siswa"}
+            <h1 className="text-lg font-extrabold leading-tight tracking-tight text-[#172554] sm:text-2xl break-words">
+              {isPiket ? "Rekapitulasi Piket" : "Rekapitulasi Presensi Siswa"}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 truncate">
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
               {isPiket
-                ? "Presensi dan kedisiplinan siswa SMKN 21"
-                : "Kehadiran, perpustakaan, dan ketertiban siswa SMKN 21"}
+                ? "Presensi, verifikasi izin, dan kedisiplinan siswa SMKN 21 Jakarta"
+                : "Kehadiran, perpustakaan, dan ketertiban siswa SMKN 21 Jakarta"}
             </p>
           </div>
         </div>
@@ -91,13 +82,6 @@ export default function DashboardPeriodFilter({
             hasExtraAction ? "grid grid-cols-2" : "flex"
           } w-full min-w-0 gap-2 sm:flex sm:w-auto sm:items-center`}
         >
-          {isPiket && (
-            <Link to="/piket" className={outlineBtn}>
-              <ClipboardCheck className="h-4 w-4 shrink-0 text-slate-500" />
-              <span className="truncate">Meja piket</span>
-            </Link>
-          )}
-
           {onOpenSudin && (
             <button
               type="button"
@@ -105,7 +89,7 @@ export default function DashboardPeriodFilter({
               className={outlineBtn}
               title="Laporan Bulanan Format Suku Dinas Pendidikan"
             >
-              <Building2 className="h-4 w-4 shrink-0 text-slate-500" />
+              <ReportDocDuotoneIcon className="h-4 w-4 shrink-0" />
               <span className="truncate">Format Sudin</span>
             </button>
           )}
@@ -121,7 +105,7 @@ export default function DashboardPeriodFilter({
       </div>
 
       {/* Periode waktu */}
-      <div className="flex w-full min-w-0 max-w-full flex-col items-stretch justify-between gap-2.5 border-y border-slate-200 py-3 sm:flex-row sm:items-center sm:gap-4">
+      <div className="flex w-full min-w-0 max-w-full flex-col items-stretch justify-between gap-2.5 border-t border-slate-100/80 bg-[#F4F8FF] px-4 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-6">
         <SegmentedControl
           value={currentMode}
           onChange={(m) => setPeriodeMode(m)}
@@ -140,6 +124,7 @@ export default function DashboardPeriodFilter({
               value={selectedBulan}
               onChange={(val) => setSelectedBulan(Number(val))}
               options={bulanDropdownOptions}
+              size="sm"
               className="w-full min-w-0 sm:w-auto sm:min-w-[130px] sm:flex-none"
             />
           )}
@@ -148,10 +133,11 @@ export default function DashboardPeriodFilter({
             value={selectedTahun}
             onChange={(val) => setSelectedTahun(Number(val))}
             options={tahunDropdownOptions}
+            size="sm"
             className="w-full min-w-0 sm:w-auto sm:min-w-[110px] sm:flex-none"
           />
         </div>
       </div>
-    </>
+    </div>
   );
 }

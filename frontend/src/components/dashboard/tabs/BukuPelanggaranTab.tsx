@@ -11,7 +11,7 @@ import {
   FileText,
 } from "lucide-react";
 import api from "../../../services/api";
-import { DAFTAR_KELAS_SMKN21 } from "../../../constants/schoolData";
+import { useKelasList } from "../../../hooks/useKelasList";
 import {
   getKategoriPelanggaran,
   getStatusPembinaan,
@@ -144,13 +144,15 @@ export default function BukuPelanggaranTab({
     return () => clearTimeout(timer);
   }, [search]);
 
+  const { daftarKelas } = useKelasList();
+
   // Unique Kelas List
   const uniqueKelas = useMemo(() => {
     const fromRecords = records.map((r) => r.kelas).filter(Boolean);
-    return Array.from(new Set([...DAFTAR_KELAS_SMKN21, ...fromRecords])).filter(
+    return Array.from(new Set([...daftarKelas, ...fromRecords])).filter(
       Boolean,
     );
-  }, [records]);
+  }, [records, daftarKelas]);
 
   // Modals
   const [selectedDetail, setSelectedDetail] =
@@ -449,8 +451,8 @@ export default function BukuPelanggaranTab({
                 onClick={() => setActiveSubTab(t.key)}
                 className={`-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 pb-3 text-sm transition-colors cursor-pointer ${
                   active
-                    ? "border-slate-900 font-medium text-slate-900"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
+                    ? "border-blue-600 font-bold text-blue-700"
+                    : "border-transparent font-medium text-slate-500 hover:text-slate-800"
                 }`}
               >
                 <span>{t.label}</span>
@@ -477,7 +479,7 @@ export default function BukuPelanggaranTab({
 
           <Link
             to="/pelanggaran"
-            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 sm:flex-none"
+            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-blue-700 sm:flex-none"
           >
             <PlusCircle className="h-4 w-4" />
             <span>Input pelanggaran</span>
@@ -487,15 +489,15 @@ export default function BukuPelanggaranTab({
 
       {/* Filter (hanya untuk Riwayat) */}
       {activeSubTab === "riwayat" && (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="relative">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 items-center">
+          <div className="relative min-w-0">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               placeholder="Cari siswa, NIS, jenis pelanggaran…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 text-sm placeholder:text-slate-400 focus:border-slate-900 focus:outline-hidden"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-xs sm:text-sm placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:outline-hidden transition-all"
             />
           </div>
 
@@ -510,11 +512,11 @@ export default function BukuPelanggaranTab({
               ...uniqueKelas.map((k) => ({ value: k, label: k })),
             ]}
             icon={<Filter className="h-3.5 w-3.5 text-slate-400" />}
-            className="min-h-10 w-full"
+            className="w-full"
             align="right"
           />
 
-          <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1">
+          <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1 min-w-0">
             <div className="min-w-0 flex-1">
               <CustomDatePicker
                 value={tanggalFilter}
@@ -523,7 +525,8 @@ export default function BukuPelanggaranTab({
                   setCurrentPage(1);
                 }}
                 placeholder="Pilih tanggal…"
-                className="min-h-10 w-full"
+                align="right"
+                className="w-full"
               />
             </div>
             {tanggalFilter && (
@@ -535,7 +538,7 @@ export default function BukuPelanggaranTab({
                 }}
                 title="Hapus filter tanggal"
                 aria-label="Hapus filter tanggal"
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -690,7 +693,7 @@ export default function BukuPelanggaranTab({
             {/* 2. Tabel (>= lg) */}
             <div className="hidden w-full min-w-0 max-w-full overflow-x-auto lg:block">
               <table className="w-full min-w-[780px] text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <thead className="border-b border-slate-200 bg-[#F4F7FC] text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
                     <SortableTh
                       label="Tanggal & Waktu"
@@ -1018,7 +1021,7 @@ export default function BukuPelanggaranTab({
             {/* 2. Tabel (>= lg) */}
             <div className="hidden w-full min-w-0 max-w-full overflow-x-auto lg:block">
               <table className="w-full min-w-[750px] text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <thead className="border-b border-slate-200 bg-[#F4F7FC] text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className={`${thCls} w-12 text-center`}>No</th>
                     <SortableTh
@@ -1084,7 +1087,6 @@ export default function BukuPelanggaranTab({
                             item.total_poin}
                         </td>
                         <td className="px-4 py-3 text-center tabular-nums text-emerald-600">
-                          +
                           {item.total_poin_prestasi ?? item.total_prestasi ?? 0}
                         </td>
                         <td className="px-4 py-3 text-center font-semibold tabular-nums text-slate-900">

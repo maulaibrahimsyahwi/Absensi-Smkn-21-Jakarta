@@ -1,15 +1,16 @@
 import React, { ReactNode } from "react";
 import {
-  Home,
-  BarChart3,
-  Camera,
-  Users,
-  ClipboardCheck,
-  ShieldAlert,
-  FileText,
-  GraduationCap,
-  BookOpen,
-} from "lucide-react";
+  HomeDuotoneIcon,
+  BarChartDuotoneIcon,
+  CameraDuotoneIcon,
+  UsersDuotoneIcon,
+  ClipboardQueueDuotoneIcon,
+  ShieldAlertPillIcon,
+  DocPillIcon,
+  GradCapBadgeIcon,
+  BookOpenDuotoneIcon,
+  BriefcaseDuotoneIcon,
+} from "../components/ui/ThemeIcons";
 import { User, UserRole } from "../types";
 
 export interface NavEntry {
@@ -39,7 +40,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
           label: "Portal Alumni",
           shortLabel: "Beranda",
           desc: "Rekap kelulusan & riwayat pribadi",
-          icon: (p) => <GraduationCap className={p?.className || "w-5 h-5"} />,
+          icon: (p) => <GradCapBadgeIcon className={p?.className || "w-5 h-5"} />,
           color: "amber",
         },
       ];
@@ -54,7 +55,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
               : "Portal Siswa",
           shortLabel: "Beranda",
           desc: "Rekap & status biometrik wajah",
-          icon: (p) => <GraduationCap className={p?.className || "w-5 h-5"} />,
+          icon: (p) => <GradCapBadgeIcon className={p?.className || "w-5 h-5"} />,
           color: "blue",
         },
       ];
@@ -68,7 +69,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
             : "Portal Siswa",
         shortLabel: "Beranda",
         desc: "Rekap, tanda tangan & riwayat pribadi",
-        icon: (p) => <GraduationCap className={p?.className || "w-5 h-5"} />,
+        icon: (p) => <GradCapBadgeIcon className={p?.className || "w-5 h-5"} />,
         color: "blue",
       },
       {
@@ -76,7 +77,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
         label: "Presensi Mandiri",
         shortLabel: "Absen Wajah",
         desc: "Scan wajah & GPS sekolah",
-        icon: (p) => <Camera className={p?.className || "w-5 h-5"} />,
+        icon: (p) => <CameraDuotoneIcon className={p?.className || "w-5 h-5"} />,
         isPrimary: true,
         color: "emerald",
       },
@@ -85,7 +86,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
         label: "Pengajuan Izin",
         shortLabel: "Izin/Sakit",
         desc: "Kirim surat izin sakit / keperluan",
-        icon: (p) => <FileText className={p?.className || "w-5 h-5"} />,
+        icon: (p) => <DocPillIcon className={p?.className || "w-5 h-5"} />,
         color: "rose",
       },
       {
@@ -93,7 +94,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
         label: "Buku Saku Siswa",
         shortLabel: "Buku Saku",
         desc: "Buku saku catatan pelanggaran",
-        icon: (p) => <BookOpen className={p?.className || "w-5 h-5"} />,
+        icon: (p) => <BookOpenDuotoneIcon className={p?.className || "w-5 h-5"} />,
         color: "rose",
       },
     ];
@@ -106,7 +107,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
         label: "Scan Perpustakaan",
         shortLabel: "Scan Perpus",
         desc: "Terminal pemindai wajah kunjungan perpustakaan",
-        icon: (p) => <BookOpen className={p?.className || "w-5 h-5"} />,
+        icon: (p) => <BookOpenDuotoneIcon className={p?.className || "w-5 h-5"} />,
         isPrimary: true,
         color: "blue",
       },
@@ -120,7 +121,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
         label: "Beranda Piket",
         shortLabel: "Beranda",
         desc: "Pusat piket harian",
-        icon: (p) => <Home className={p?.className || "w-5 h-5"} />,
+        icon: (p) => <HomeDuotoneIcon className={p?.className || "w-5 h-5"} />,
         color: "blue",
       },
       {
@@ -128,7 +129,9 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
         label: "Meja Guru Piket",
         shortLabel: "Meja Piket",
         desc: "Penerbitan surat izin masuk & keluar",
-        icon: (p) => <ClipboardCheck className={p?.className || "w-5 h-5"} />,
+        icon: (p) => (
+          <ClipboardQueueDuotoneIcon className={p?.className || "w-5 h-5"} />
+        ),
         color: "blue",
       },
       {
@@ -136,7 +139,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
         label: "Scan Kiosk",
         shortLabel: "Scan Kiosk",
         desc: "Scan siswa yang lupa bawa HP",
-        icon: (p) => <Camera className={p?.className || "w-5 h-5"} />,
+        icon: (p) => <CameraDuotoneIcon className={p?.className || "w-5 h-5"} />,
         isPrimary: true,
         color: "emerald",
       },
@@ -145,7 +148,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
         label: "Catat Pelanggaran",
         shortLabel: "Pelanggaran",
         desc: "Catat pelanggaran siswa yang ditegur",
-        icon: (p) => <ShieldAlert className={p?.className || "w-5 h-5"} />,
+        icon: (p) => <ShieldAlertPillIcon className={p?.className || "w-5 h-5"} />,
         color: "rose",
       },
       {
@@ -153,7 +156,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
         label: "Dashboard Piket",
         shortLabel: "Dashboard",
         desc: "Verifikasi izin & rekapitulasi piket",
-        icon: (p) => <BarChart3 className={p?.className || "w-5 h-5"} />,
+        icon: (p) => <BarChartDuotoneIcon className={p?.className || "w-5 h-5"} />,
         color: "blue",
       },
     ];
@@ -166,7 +169,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
       label: "Beranda Admin",
       shortLabel: "Beranda",
       desc: "Ringkasan statistik & pusat manajemen",
-      icon: (p) => <Home className={p?.className || "w-5 h-5"} />,
+      icon: (p) => <HomeDuotoneIcon className={p?.className || "w-5 h-5"} />,
       color: "purple",
     },
     {
@@ -174,7 +177,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
       label: "Dashboard Rekap",
       shortLabel: "Dashboard",
       desc: "Rekapitulasi presensi & operasional siswa",
-      icon: (p) => <BarChart3 className={p?.className || "w-5 h-5"} />,
+      icon: (p) => <BarChartDuotoneIcon className={p?.className || "w-5 h-5"} />,
       color: "blue",
     },
     {
@@ -182,7 +185,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
       label: "Scan Kiosk",
       shortLabel: "Scan Kiosk",
       desc: "Terminal presensi wajah mandiri",
-      icon: (p) => <Camera className={p?.className || "w-5 h-5"} />,
+      icon: (p) => <CameraDuotoneIcon className={p?.className || "w-5 h-5"} />,
       isPrimary: true,
       color: "emerald",
     },
@@ -191,7 +194,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
       label: "Data & Wajah Siswa",
       shortLabel: "Data Siswa",
       desc: "Registrasi biometrik & manajemen siswa",
-      icon: (p) => <Users className={p?.className || "w-5 h-5"} />,
+      icon: (p) => <UsersDuotoneIcon className={p?.className || "w-5 h-5"} />,
       color: "indigo",
     },
     {
@@ -199,7 +202,9 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
       label: "Meja Guru Piket",
       shortLabel: "Meja Piket",
       desc: "Penerbitan surat izin masuk & keluar",
-      icon: (p) => <ClipboardCheck className={p?.className || "w-5 h-5"} />,
+      icon: (p) => (
+        <ClipboardQueueDuotoneIcon className={p?.className || "w-5 h-5"} />
+      ),
       color: "blue",
     },
     {
@@ -207,7 +212,7 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
       label: "Catat Pelanggaran",
       shortLabel: "Pelanggaran",
       desc: "Buku catatan pelanggaran siswa",
-      icon: (p) => <ShieldAlert className={p?.className || "w-5 h-5"} />,
+      icon: (p) => <ShieldAlertPillIcon className={p?.className || "w-5 h-5"} />,
       color: "rose",
     },
     {
@@ -215,8 +220,24 @@ export function getNavEntries({ user, role }: NavConfigOptions): NavEntry[] {
       label: "Surat Izin / Sakit",
       shortLabel: "Surat Izin",
       desc: "Portal mandiri pengajuan izin siswa",
-      icon: (p) => <FileText className={p?.className || "w-5 h-5"} />,
+      icon: (p) => <DocPillIcon className={p?.className || "w-5 h-5"} />,
       color: "rose",
+    },
+    {
+      to: "/manajemen-pkl",
+      label: "PKL & Logbook Kelas XII",
+      shortLabel: "PKL XII",
+      desc: "Pemantauan logbook, penempatan & direktori DUDI",
+      icon: (p) => <BriefcaseDuotoneIcon className={p?.className || "w-5 h-5"} />,
+      color: "blue",
+    },
+    {
+      to: "/perpus",
+      label: "Perpustakaan",
+      shortLabel: "Perpus",
+      desc: "Terminal kunjungan & statistik perpustakaan",
+      icon: (p) => <BookOpenDuotoneIcon className={p?.className || "w-5 h-5"} />,
+      color: "blue",
     },
   ];
 }

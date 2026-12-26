@@ -193,7 +193,7 @@ export default function RekapSiswaTab({
       {/* 2. Tabel (>= lg) */}
       <div className="hidden w-full min-w-0 max-w-full overflow-x-auto scroll-touch lg:block">
         <table className="w-full min-w-[760px] border-collapse text-left text-sm">
-          <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_rgb(226,232,240)]">
+          <thead className="sticky top-0 z-10 bg-[#F4F7FC] shadow-[0_1px_0_0_rgb(226,232,240)]">
             <tr>
               <SortableTh label="Siswa" field="nama" {...sortProps} />
               <SortableTh label="Kelas" field="kelas" {...sortProps} />

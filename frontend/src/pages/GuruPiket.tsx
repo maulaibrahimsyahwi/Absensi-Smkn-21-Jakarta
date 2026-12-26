@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { Link } from "react-router-dom";
 import api from "../services/api";
 import {
   ClipboardCheck,
@@ -11,10 +10,14 @@ import {
   LogIn,
   LogOut,
   PenTool,
-  ArrowLeft,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Skeleton } from "../components/common/Skeleton";
+import {
+  ClipboardQueueDuotoneIcon,
+  BarChartDuotoneIcon,
+} from "../components/ui/ThemeIcons";
+import { useDelayedLoading } from "../hooks/useDelayedLoading";
 import CustomDatePicker, {
   formatTanggalIndo,
 } from "../components/CustomDatePicker";
@@ -117,12 +120,7 @@ export interface IzinPiketRecord {
 }
 
 export default function GuruPiket(): React.JSX.Element {
-  const { user, isPiket, isAdmin, saveSignature } = useAuth();
-  const backTarget = isPiket
-    ? "/portal-piket"
-    : isAdmin
-      ? "/portal-admin"
-      : "/";
+  const { user, isAdmin, saveSignature } = useAuth();
   const todayStr = useMemo(() => todayWib(), []);
 
   // State Siswa Terpilih (menggunakan StudentPicker)
@@ -208,6 +206,10 @@ export default function GuruPiket(): React.JSX.Element {
   // State Riwayat Izin Meja Piket
   const [riwayatList, setRiwayatList] = useState<IzinPiketRecord[]>([]);
   const [loadingRiwayat, setLoadingRiwayat] = useState(false);
+  const showRiwayatSkeleton = useDelayedLoading(
+    loadingRiwayat,
+    riwayatList.length > 0,
+  );
   const [filterTanggalMode, setFilterTanggalMode] = useState<
     "today" | "all" | "custom"
   >("today");
@@ -421,22 +423,13 @@ export default function GuruPiket(): React.JSX.Element {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-slate-50 py-6 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+    <div className="w-full min-w-0 min-h-[calc(100vh-4rem)] py-5 px-3.5 sm:px-6 lg:px-8 max-w-[1680px] mx-auto">
       {/* ================= HEADER SECTION ================= */}
-      <div className="mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <Link
-            to={backTarget}
-            title={
-              isAdmin ? "Kembali ke Beranda Admin" : "Kembali ke Beranda Piket"
-            }
-            className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-600 hover:text-slate-900 border border-slate-200 transition-colors shadow-2xs flex-shrink-0"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-
+      <div className="mb-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-5 sm:p-6 rounded-[22px] border border-white/95 shadow-[0_12px_32px_rgba(37,99,235,0.065),0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <ClipboardQueueDuotoneIcon className="w-7 h-7 shrink-0" />
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight mt-0.5 break-words">
+            <h1 className="text-lg sm:text-2xl font-extrabold text-[#172554] tracking-tight break-words">
               Surat Ijin Masuk / Meninggalkan Kelas
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
@@ -447,9 +440,9 @@ export default function GuruPiket(): React.JSX.Element {
       </div>
 
       {/* ================= MAIN 2-COLUMN LAYOUT ================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* ================= KOLOM KIRI: FORMULIR PENERBITAN (5 Cols) ================= */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
+        <div className="lg:col-span-5 min-w-0 bg-white rounded-[22px] border border-white/95 shadow-[0_12px_32px_rgba(37,99,235,0.065),0_1px_2px_rgba(15,23,42,0.03)] p-5 sm:p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -472,9 +465,6 @@ export default function GuruPiket(): React.JSX.Element {
             {!currentSignature && (
               <div className="mb-4 bg-amber-500/10 border border-amber-500/30 text-slate-800 p-3.5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs animate-in fade-in shadow-2xs">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-700 flex-shrink-0">
-                    <PenTool className="w-3.5 h-3.5" />
-                  </div>
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-slate-900 leading-tight">
                       Tanda Tangan Guru Piket Diperlukan
@@ -618,23 +608,23 @@ export default function GuruPiket(): React.JSX.Element {
 
                 {/* Dual Dropdown: Dari Jam .. Sampai Jam .. */}
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[11px] font-medium text-slate-500 mb-1">
                       Dari Jam ke-
                     </label>
                     <CustomDropdown
-                      className="w-full text-xs sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 transition-all shadow-2xs"
+                      className="w-full"
                       value={jamMulai}
                       onChange={handleJamMulaiChange}
                       options={JAM_MULAI_OPTIONS}
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[11px] font-medium text-slate-500 mb-1">
                       Sampai Jam ke-
                     </label>
                     <CustomDropdown
-                      className="w-full text-xs sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 transition-all shadow-2xs"
+                      className="w-full"
                       value={jamSelesai}
                       onChange={handleJamSelesaiChange}
                       options={jamSelesaiOptions}
@@ -738,14 +728,15 @@ export default function GuruPiket(): React.JSX.Element {
         </div>
 
         {/* ================= KOLOM KANAN: RIWAYAT IZIN MEJA PIKET (7 Cols) ================= */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6 flex flex-col">
+        <div className="lg:col-span-7 min-w-0 bg-white rounded-[22px] border border-white/95 shadow-[0_12px_32px_rgba(37,99,235,0.065),0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-6 flex flex-col">
           {/* Header Riwayat & Filter */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 mb-4 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+            <div className="flex items-center gap-2.5">
+              <BarChartDuotoneIcon className="w-5 h-5 shrink-0" />
+              <h2 className="text-sm sm:text-base font-extrabold text-[#172554]">
                 Log Izin Meja Piket
               </h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#EEF5FF] text-[#2563EB]">
                 {riwayatList.length} Surat
               </span>
             </div>
@@ -756,14 +747,14 @@ export default function GuruPiket(): React.JSX.Element {
             {/* Baris 1: Toggle Mode Tanggal & Custom Date Picker */}
             <div className="flex flex-wrap items-center gap-2">
               {/* Toggle Tanggal Mode */}
-              <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-xl p-0.5 bg-slate-100 border border-slate-200 text-xs">
+              <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-full p-0.5 bg-[#EEF5FF] text-xs">
                 <button
                   type="button"
                   onClick={() => setFilterTanggalMode("today")}
-                  className={`px-3 py-1.5 rounded-lg font-bold transition-colors duration-150 cursor-pointer text-center ${
+                  className={`px-3.5 py-1.5 rounded-full font-bold transition-all duration-150 cursor-pointer text-center ${
                     filterTanggalMode === "today"
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-500 hover:text-slate-800"
+                      ? "bg-[#2563EB] text-white shadow-xs"
+                      : "text-[#172554]/70 hover:text-[#172554]"
                   }`}
                 >
                   Hari Ini
@@ -771,10 +762,10 @@ export default function GuruPiket(): React.JSX.Element {
                 <button
                   type="button"
                   onClick={() => setFilterTanggalMode("all")}
-                  className={`px-3 py-1.5 rounded-lg font-bold transition-colors duration-150 cursor-pointer text-center ${
+                  className={`px-3.5 py-1.5 rounded-full font-bold transition-all duration-150 cursor-pointer text-center ${
                     filterTanggalMode === "all"
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-500 hover:text-slate-800"
+                      ? "bg-[#2563EB] text-white shadow-xs"
+                      : "text-[#172554]/70 hover:text-[#172554]"
                   }`}
                 >
                   Semua
@@ -782,10 +773,10 @@ export default function GuruPiket(): React.JSX.Element {
                 <button
                   type="button"
                   onClick={() => setFilterTanggalMode("custom")}
-                  className={`px-3 py-1.5 rounded-lg font-bold transition-colors duration-150 cursor-pointer text-center ${
+                  className={`px-3.5 py-1.5 rounded-full font-bold transition-all duration-150 cursor-pointer text-center ${
                     filterTanggalMode === "custom"
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-500 hover:text-slate-800"
+                      ? "bg-[#2563EB] text-white shadow-xs"
+                      : "text-[#172554]/70 hover:text-[#172554]"
                   }`}
                 >
                   Pilih Tanggal
@@ -794,11 +785,12 @@ export default function GuruPiket(): React.JSX.Element {
 
               {/* Custom Date Picker jika mode custom */}
               {filterTanggalMode === "custom" && (
-                <div className="w-full sm:w-auto min-w-[170px]">
+                <div className="w-full sm:w-52">
                   <CustomDatePicker
                     size="sm"
                     value={filterTanggalCustom}
                     onChange={(val) => setFilterTanggalCustom(val)}
+                    className="w-full"
                   />
                 </div>
               )}
@@ -819,7 +811,7 @@ export default function GuruPiket(): React.JSX.Element {
 
           {/* List Cards Riwayat Izin Piket */}
           <div className="flex-1 overflow-y-auto max-h-[500px] sm:max-h-[600px] lg:max-h-[720px] overscroll-contain space-y-3 pr-1">
-            {loadingRiwayat ? (
+            {showRiwayatSkeleton ? (
               <div className="space-y-2.5 py-1">
                 {[...Array(3)].map((_, i) => (
                   <div
@@ -835,6 +827,8 @@ export default function GuruPiket(): React.JSX.Element {
                   </div>
                 ))}
               </div>
+            ) : loadingRiwayat && riwayatList.length === 0 ? (
+              <div className="min-h-[200px]" />
             ) : riwayatList.length === 0 ? (
               <div className="py-12 text-center text-slate-400 border border-dashed border-slate-200 rounded-xl">
                 <ClipboardCheck className="w-8 h-8 mx-auto mb-2 text-slate-300" />

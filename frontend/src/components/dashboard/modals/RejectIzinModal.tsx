@@ -47,9 +47,12 @@ export default function RejectIzinModal({
   onConfirmReject,
   onClose,
 }: RejectIzinModalProps) {
+  const MAX_REJECT_NOTE = 200;
   const busy = item ? verifyingId === item.id : false;
-  const append = (t: string) =>
-    setRejectNote(rejectNote.trim() ? `${rejectNote.trim()} ${t}` : t);
+  const append = (t: string) => {
+    const next = rejectNote.trim() ? `${rejectNote.trim()} ${t}` : t;
+    setRejectNote(next.slice(0, MAX_REJECT_NOTE));
+  };
 
   return (
     <Sheet
@@ -75,12 +78,23 @@ export default function RejectIzinModal({
                 "{item.alasan}"
               </p>
             </div>
-            <label
-              htmlFor="reject-note"
-              className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-700"
-            >
-              Catatan untuk siswa
-            </label>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <label
+                htmlFor="reject-note"
+                className="block text-xs font-bold uppercase tracking-wider text-slate-700"
+              >
+                Catatan untuk siswa
+              </label>
+              <span
+                className={`text-[11px] font-mono font-semibold tabular-nums ${
+                  rejectNote.length >= MAX_REJECT_NOTE
+                    ? "text-rose-600 font-bold"
+                    : "text-slate-400"
+                }`}
+              >
+                {rejectNote.length}/{MAX_REJECT_NOTE}
+              </span>
+            </div>
             <div className="mb-2 flex flex-wrap gap-1.5">
               {QUICK_REASONS.map((r) => (
                 <button
@@ -96,10 +110,11 @@ export default function RejectIzinModal({
             <textarea
               id="reject-note"
               rows={3}
+              maxLength={MAX_REJECT_NOTE}
               value={rejectNote}
               onChange={(e) => setRejectNote(e.target.value)}
               placeholder="Pilih alasan di atas atau tulis sendiri..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-rose-500 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-rose-500/20"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-rose-500 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 resize-none"
             />
           </SheetBody>
           <SheetFooter>

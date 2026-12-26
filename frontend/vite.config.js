@@ -3,19 +3,23 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 
+const disableSsl = process.env.VITE_NO_SSL === "1";
+const apiProxyTarget =
+  process.env.VITE_API_PROXY_TARGET || "http://127.0.0.1:5000";
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [tailwindcss(), react(), basicSsl()],
+  plugins: [tailwindcss(), react(), ...(disableSsl ? [] : [basicSsl()])],
   server: {
     host: "0.0.0.0",
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:5000",
+        target: apiProxyTarget,
         changeOrigin: true,
       },
       "/static": {
-        target: "http://127.0.0.1:5000",
+        target: apiProxyTarget,
         changeOrigin: true,
       },
     },
@@ -25,11 +29,11 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:5000",
+        target: apiProxyTarget,
         changeOrigin: true,
       },
       "/static": {
-        target: "http://127.0.0.1:5000",
+        target: apiProxyTarget,
         changeOrigin: true,
       },
     },

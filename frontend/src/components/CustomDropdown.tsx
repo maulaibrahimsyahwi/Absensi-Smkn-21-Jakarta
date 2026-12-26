@@ -58,7 +58,7 @@ export default function CustomDropdown({
   const isMobile = useMediaQuery("(max-width: 639px)");
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [mobileSearch, setMobileSearch] = useState<string>("");
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
 
   useEffect(() => {
@@ -167,10 +167,12 @@ export default function CustomDropdown({
   };
 
   const sizeClasses = {
-    sm: "px-2.5 py-1.5 text-xs min-h-9",
-    md: "px-3.5 py-2 text-xs sm:text-sm min-h-11",
-    lg: "px-4 py-2.5 text-sm min-h-12",
+    sm: "px-2.5 h-9 text-xs",
+    md: "px-3.5 h-11 text-xs sm:text-sm",
+    lg: "px-4 h-12 text-sm",
   };
+
+  const hasCustomWidth = /\b(?:[a-z0-9-]+:)?w-/.test(className);
 
   const filteredGroupsForMobile = useMemo(() => {
     if (!mobileSearch.trim()) return normalizedGroups;
@@ -190,9 +192,12 @@ export default function CustomDropdown({
   const totalOptionsCount = flatOptions.length;
 
   return (
-    <div ref={dropdownRef} className={`relative inline-block ${className}`}>
+    <div
+      className={`relative block ${hasCustomWidth ? "" : "w-full"} ${className}`}
+    >
       {/* Trigger Button */}
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         onClick={() => !disabled && setIsOpen((prev) => !prev)}
@@ -320,7 +325,7 @@ export default function CustomDropdown({
       {/* Desktop & Tablet Dropdown via FloatingPanel (>= 640px) */}
       {!isMobile && (
         <FloatingPanel
-          anchorRef={dropdownRef}
+          anchorRef={triggerRef}
           open={isOpen}
           onClose={() => setIsOpen(false)}
           align={align}

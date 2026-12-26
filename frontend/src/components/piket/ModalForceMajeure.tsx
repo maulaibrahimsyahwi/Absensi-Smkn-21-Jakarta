@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AlertTriangle, ShieldCheck, Check, Sparkles } from "lucide-react";
+import { AlertTriangle, ShieldCheck, Check } from "lucide-react";
 import api from "../../services/api";
 import Sheet, { SheetHeader, SheetBody, SheetFooter } from "../ui/Sheet";
 import CustomDatePicker from "../CustomDatePicker";
@@ -111,7 +111,6 @@ export default function ModalForceMajeure({
             {/* Info Banner */}
             <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 text-amber-950 space-y-1 shadow-2xs">
               <p className="font-bold flex items-center gap-1.5 text-xs text-amber-900">
-                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
                 Ketentuan Pemutihan Meja Piket
               </p>
               <p className="text-[11px] text-amber-800 leading-relaxed">
@@ -152,7 +151,8 @@ export default function ModalForceMajeure({
             {/* Pilihan Cepat Alasan */}
             <div className="space-y-2">
               <label className="block text-xs font-bold text-slate-700">
-                Pilihan Cepat Alasan Kejadian <span className="text-rose-500">*</span>
+                Pilihan Cepat Alasan Kejadian{" "}
+                <span className="text-rose-500">*</span>
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {PRESET_ALASAN.map((opt) => {
@@ -185,12 +185,22 @@ export default function ModalForceMajeure({
 
               <textarea
                 rows={2}
+                maxLength={200}
                 value={alasan}
                 onChange={(e) => setAlasan(e.target.value)}
                 placeholder="Atau ketik keterangan rinci alasan force majeure..."
                 required
                 className={`${INPUT_CLASS} min-h-16 py-2 text-xs font-medium focus:border-amber-500 focus:ring-amber-500/20 resize-none`}
               />
+              <p
+                className={`text-right text-[11px] font-mono tabular-nums ${
+                  alasan.length >= 200
+                    ? "text-rose-600 font-bold"
+                    : "text-slate-400"
+                }`}
+              >
+                {alasan.length}/200 karakter
+              </p>
             </div>
           </div>
         </SheetBody>
@@ -208,10 +218,9 @@ export default function ModalForceMajeure({
             type="submit"
             variant="primary"
             loading={loading}
-            icon={<ShieldCheck className="w-4 h-4" />}
             className="bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 shadow-md shadow-amber-600/20 text-white"
           >
-            Terapkan Pemutihan Sekarang
+            Terapkan Sekarang
           </Button>
         </SheetFooter>
       </form>

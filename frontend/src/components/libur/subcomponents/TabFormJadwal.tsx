@@ -41,14 +41,20 @@ export default function TabFormJadwal({
   onSubmit,
 }: TabFormJadwalProps): React.JSX.Element {
   return (
-    <form onSubmit={onSubmit} className="max-w-2xl mx-auto space-y-6">
+    <form onSubmit={onSubmit} className="max-w-3xl mx-auto space-y-5">
       {/* Nama Kegiatan / Hari Libur */}
       <div>
-        <label className={UI_CLASSES.label}>
-          Nama hari libur / kegiatan <span className="text-rose-500">*</span>
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label className={UI_CLASSES.label}>
+            Nama hari libur / kegiatan <span className="text-rose-500">*</span>
+          </label>
+          <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+            {formData.nama.length}/100
+          </span>
+        </div>
         <input
           type="text"
+          maxLength={100}
           value={formData.nama}
           onChange={(e) => onFieldChange("nama", e.target.value)}
           placeholder="Contoh: Libur Kenaikan Kelas TA 2025/2026"
@@ -58,8 +64,8 @@ export default function TabFormJadwal({
       </div>
 
       {/* Rentang Tanggal */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+        <div className="min-w-0">
           <label className={UI_CLASSES.label}>
             Tanggal mulai <span className="text-rose-500">*</span>
           </label>
@@ -69,31 +75,35 @@ export default function TabFormJadwal({
               onDateRangeChange(val);
             }}
             placeholder="Pilih tanggal mulai"
+            className="w-full"
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <label className={UI_CLASSES.label}>Tanggal selesai</label>
           <CustomDatePicker
             value={formData.tanggalSelesai}
             minDate={formData.tanggalMulai}
             onChange={(val: string) => onFieldChange("tanggalSelesai", val)}
             placeholder="Pilih tanggal selesai"
+            align="right"
+            className="w-full"
           />
         </div>
       </div>
 
       {/* Kategori & Dampak Presensi */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+        <div className="min-w-0">
           <label className={UI_CLASSES.label}>Kategori</label>
           <CustomDropdown
             value={formData.kategori}
             onChange={(val: string) => onFieldChange("kategori", val)}
             options={KATEGORI_OPTIONS}
             placeholder="Pilih kategori"
+            className="w-full"
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <label className={UI_CLASSES.label}>Dampak terhadap presensi</label>
           <CustomDropdown
             value={formData.tipeHari}
@@ -102,22 +112,35 @@ export default function TabFormJadwal({
             }
             options={DAMPAK_PRESENSI_OPTIONS}
             placeholder="Pilih dampak presensi"
+            className="w-full"
           />
         </div>
       </div>
 
       {/* Keterangan */}
       <div>
-        <label className={UI_CLASSES.label}>
-          Keterangan / nomor surat edaran{" "}
-          <span className="text-slate-400 font-normal">(opsional)</span>
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label className={UI_CLASSES.label}>
+            Keterangan / nomor surat edaran{" "}
+            <span className="text-slate-400 font-normal">(opsional)</span>
+          </label>
+          <span
+            className={`text-[11px] font-mono tabular-nums ${
+              formData.keterangan.length >= 250
+                ? "text-rose-600 font-bold"
+                : "text-slate-400"
+            }`}
+          >
+            {formData.keterangan.length}/250
+          </span>
+        </div>
         <textarea
+          maxLength={250}
           value={formData.keterangan}
           onChange={(e) => onFieldChange("keterangan", e.target.value)}
           placeholder="Contoh: Berdasarkan Surat Edaran Disdik DKI Jakarta No. 421/2026"
           rows={2}
-          className={UI_CLASSES.input}
+          className={`${UI_CLASSES.input} resize-none`}
         />
       </div>
 
