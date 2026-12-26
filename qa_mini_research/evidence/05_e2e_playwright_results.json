@@ -1,0 +1,81 @@
+{
+  "executed_at": "2026-12-05 09:19:03",
+  "base_url": "https://127.0.0.1:5173",
+  "total_scenarios": 7,
+  "passed": 7,
+  "failed": 0,
+  "pass_rate_pct": 100.0,
+  "total_duration_s": 45.92,
+  "video": "videos/e2e_smkn21_system_test.webm",
+  "page_errors": [],
+  "console_error_count": 9,
+  "console_errors": [
+    "An SSL certificate error occurred when fetching the script.",
+    "An SSL certificate error occurred when fetching the script.",
+    "An SSL certificate error occurred when fetching the script.",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "An SSL certificate error occurred when fetching the script.",
+    "An SSL certificate error occurred when fetching the script.",
+    "An SSL certificate error occurred when fetching the script.",
+    "An SSL certificate error occurred when fetching the script.",
+    "An SSL certificate error occurred when fetching the script."
+  ],
+  "results": [
+    {
+      "id": "E2E-01",
+      "scenario": "Halaman Beranda Publik SMKN 21 Jakarta",
+      "status": "PASS",
+      "duration_s": 2.129,
+      "detail": "Halaman tampil lengkap & responsif",
+      "screenshot": "screenshots/01_home_page.png"
+    },
+    {
+      "id": "E2E-02",
+      "scenario": "Halaman Kebijakan Privasi Biometrik (UU PDP)",
+      "status": "PASS",
+      "duration_s": 1.451,
+      "detail": "Dokumen kepatuhan privasi dapat diakses publik",
+      "screenshot": "screenshots/02_kebijakan_privasi_pdp.png"
+    },
+    {
+      "id": "E2E-03",
+      "scenario": "Penolakan Login Kredensial Salah (Negative Test)",
+      "status": "PASS",
+      "duration_s": 1.041,
+      "detail": "Alert: NIS atau kata sandi yang Anda masukkan salah.",
+      "screenshot": "screenshots/03_login_invalid_error.png"
+    },
+    {
+      "id": "E2E-04",
+      "scenario": "Login Siswa Valid & Rendering Portal Siswa",
+      "status": "PASS",
+      "duration_s": 3.283,
+      "detail": "URL=https://127.0.0.1:5173/portal-siswa",
+      "screenshot": "screenshots/04_portal_siswa.png"
+    },
+    {
+      "id": "E2E-05",
+      "scenario": "Penegakan RBAC Frontend (Siswa Ditolak dari /portal-admin)",
+      "status": "PASS",
+      "duration_s": 4.483,
+      "detail": "Dialihkan aman ke https://127.0.0.1:5173/portal-siswa",
+      "screenshot": "screenshots/05_rbac_siswa_blocked.png"
+    },
+    {
+      "id": "E2E-06",
+      "scenario": "Login Guru Piket -> Portal Piket & Dashboard Monitoring",
+      "status": "PASS",
+      "duration_s": 26.251,
+      "detail": "URL=https://127.0.0.1:5173/dashboard",
+      "screenshot": "screenshots/07_dashboard_monitoring.png"
+    },
+    {
+      "id": "E2E-07",
+      "scenario": "Login Administrator -> Portal Admin & Penanganan Rute 404",
+      "status": "PASS",
+      "duration_s": 4.293,
+      "detail": "Portal Admin & NotFound page valid",
+      "screenshot": "screenshots/08_portal_admin.png"
+    }
+  ]
+}

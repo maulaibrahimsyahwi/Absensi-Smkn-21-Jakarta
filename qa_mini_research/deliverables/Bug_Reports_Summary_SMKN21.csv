@@ -1,0 +1,11 @@
+﻿Bug ID,Risk ID,TC ID,Fault Location,Ringkasan Cacat,Severity,Priority,CWE,Status
+BUG-01,RSK-01,TC-01,"backend/routes/izin_routes.py:5, 329",NameError current_app pada fallback push menyebabkan HTTP 500 pasca-commit & AuditLog hilang,Critical,P1,CWE-755,Fixed & Verified
+BUG-02,RSK-04,TC-12,backend/routes/push_routes.py:107,POST /api/push/test membaca curr.get('id') alih-alih 'user_id' sehingga sent_count selalu 0,High,P1,CWE-668,Fixed & Verified
+BUG-03,RSK-04,"TC-13, TC-14",backend/routes/push_routes.py:26-97,Endpoint push subscribe/unsubscribe tanpa @token_required & tanpa validasi kepemilikan (IDOR),High,P1,CWE-306 / CWE-639,Fixed & Verified
+BUG-04,RSK-02,TC-04,"backend/utils/auth_middleware.py:230, 303",Bypass Device Binding akun perpus cukup dengan menghilangkan header X-Device-ID,High,P1,CWE-287,Fixed & Verified
+BUG-05,RSK-05,"TC-15, TC-16",backend/routes/pelanggaran_routes.py:362; piket_routes.py:90-91,Bypass validasi E-Signature: payload korup/XSS tetap HTTP 201/200 dengan nilai NULL di DB,High,P2,CWE-20,Fixed & Verified
+BUG-06,RSK-03,TC-08,"backend/utils/helpers.py:83-99, 159-180",Bypass Anti-Fake GPS (Zero-Drift/Shared-Pin) via accuracy='NaN' & crash ValueError pada lat='NaN',High,P2,CWE-20,Fixed & Verified
+BUG-07,RSK-07,"TC-21, TC-22","backend/routes/pelanggaran_routes.py:328-331, 418-480","Injeksi poin negatif/ekstrem (-50, 0, 500) & re-konfirmasi status pelanggaran tanpa guard",Medium,P2,CWE-840,Fixed & Verified
+BUG-08,RSK-06,"TC-18, TC-19","backend/routes/staf_routes.py:142-146, 184-186",Akun staf dihapus/direset sandi tetap aktif 20 detik karena _account_cache tidak diinvalidasi,Medium,P2,CWE-613,Fixed & Verified
+BUG-09,RSK-08,"TC-24, TC-25","backend/routes/pjj_routes.py:73-96, 111",Horizontal IDOR enumerasi kelas siswa lain & bug parsing string bool('false') == True,Medium,P3,CWE-639 / CWE-843,Fixed & Verified
+BUG-10,RSK-09,TC-27,backend/config.py:150-157,Hardcoded ECDSA VAPID_PRIVATE_KEY aktif pada mode produksi tanpa guard _IS_PROD,Medium,P3,CWE-798,Fixed & Verified

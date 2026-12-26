@@ -1,0 +1,325 @@
+--- a/backend/routes/izin_routes.py
++++ b/backend/routes/izin_routes.py
+@@ -2,7 +2,7 @@
+ import uuid
+ import base64
+ from datetime import datetime, time, timedelta, date
+-from flask import Blueprint, request, jsonify, send_from_directory
++from flask import Blueprint, request, jsonify, send_from_directory, current_app
+ from sqlalchemy.orm import joinedload
+ from config import BASE_DIR
+ from models import db, Siswa, AbsensiHarian, PengajuanIzin, PengaturanJadwal
+--- a/backend/routes/push_routes.py
++++ b/backend/routes/push_routes.py
+@@ -4,10 +4,9 @@
+ 
+ from flask import Blueprint, request, jsonify
+ from config import VAPID_PUBLIC_KEY
++from models import PushSubscription
+ from utils.push_service import save_subscription, remove_subscription, send_push_to_user
+ from utils.auth_middleware import token_required
+-import jwt
+-from config import JWT_SECRET_KEY
+ 
+ push_bp = Blueprint('push', __name__)
+ 
+@@ -24,10 +23,11 @@
+ 
+ 
+ @push_bp.route('/api/push/subscribe', methods=['POST'])
++@token_required
+ def subscribe():
+     """
+     Mendaftarkan subscription push endpoint dari browser pengguna (PWA).
+-    Mendukung pendaftaran oleh siswa atau staf.
++    Dilindungi @token_required agar sesi aktif & identitas pengguna terverifikasi penuh.
+     """
+     data = request.get_json(silent=True) or {}
+     subscription = data.get('subscription') or {}
+@@ -42,18 +42,9 @@
+             "message": "Parameter subscription tidak lengkap (endpoint, p256dh, auth diperlukan)."
+         }), 400
+ 
+-    # Ekstrak identitas pengguna dari Bearer token jika tersedia
+-    user_id = None
+-    role = 'siswa'
+-    auth_header = request.headers.get("Authorization")
+-    if auth_header and auth_header.strip().startswith("Bearer "):
+-        token = auth_header.strip().split(" ")[1]
+-        try:
+-            payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=["HS256"])
+-            user_id = payload.get("user_id")
+-            role = payload.get("role", "siswa")
+-        except Exception:
+-            pass
++    curr = getattr(request, 'current_user', {})
++    user_id = curr.get('user_id')
++    role = curr.get('role', 'siswa')
+ 
+     user_agent = request.headers.get('User-Agent', '')[:250]
+     success, msg = save_subscription(
+@@ -78,9 +69,10 @@
+ 
+ 
+ @push_bp.route('/api/push/unsubscribe', methods=['POST'])
++@token_required
+ def unsubscribe():
+     """
+-    Menghapus subscription push endpoint dari basis data.
++    Menghapus subscription push endpoint dari basis data dengan validasi kepemilikan (Anti-IDOR).
+     """
+     data = request.get_json(silent=True) or {}
+     endpoint = data.get('endpoint')
+@@ -89,6 +81,18 @@
+             "success": False,
+             "message": "Endpoint diperlukan untuk unsubscribe."
+         }), 400
++
++    curr = getattr(request, 'current_user', {})
++    user_id = curr.get('user_id')
++    role = str(curr.get('role', '')).lower()
++
++    existing = PushSubscription.query.filter_by(endpoint=endpoint).first()
++    if existing and role != 'admin':
++        if str(existing.user_id) != str(user_id) or str(existing.role).lower() != role:
++            return jsonify({
++                "success": False,
++                "message": "Akses ditolak: Anda tidak berwenang menghapus langganan notifikasi milik pengguna lain."
++            }), 403
+ 
+     success = remove_subscription(endpoint)
+     return jsonify({
+@@ -104,7 +108,7 @@
+     Endpoint uji coba untuk mengirim satu notifikasi push langsung ke perangkat pengguna yang sedang login.
+     """
+     curr = getattr(request, 'current_user', {})
+-    user_id = curr.get('id')
++    user_id = curr.get('user_id')
+     role = curr.get('role', 'siswa')
+ 
+     sent = send_push_to_user(
+--- a/backend/utils/auth_middleware.py
++++ b/backend/utils/auth_middleware.py
+@@ -225,9 +225,9 @@
+ 
+                 # ================= PERPUS DEVICE BINDING ENFORCEMENT =================
+                 if role == 'perpus':
+-                    req_device_id = request.headers.get("X-Device-ID") or request.headers.get("x-device-id")
++                    req_device_id = (request.headers.get("X-Device-ID") or request.headers.get("x-device-id") or "").strip()
+                     bound_device = cached.get('active_device_id')
+-                    if bound_device and req_device_id and bound_device != req_device_id:
++                    if bound_device and (not req_device_id or bound_device != req_device_id):
+                         return jsonify({
+                             'status': 'error',
+                             'error_code': 'DEVICE_BINDING_MISMATCH',
+@@ -298,9 +298,9 @@
+ 
+                 # ================= PERPUS DEVICE BINDING ENFORCEMENT =================
+                 if role == 'perpus':
+-                    req_device_id = request.headers.get("X-Device-ID") or request.headers.get("x-device-id")
++                    req_device_id = (request.headers.get("X-Device-ID") or request.headers.get("x-device-id") or "").strip()
+                     bound_device = getattr(user_account, 'active_device_id', None)
+-                    if bound_device and req_device_id and bound_device != req_device_id:
++                    if bound_device and (not req_device_id or bound_device != req_device_id):
+                         return jsonify({
+                             'status': 'error',
+                             'error_code': 'DEVICE_BINDING_MISMATCH',
+--- a/backend/utils/helpers.py
++++ b/backend/utils/helpers.py
+@@ -88,6 +88,8 @@
+         lat1, lon1, lat2, lon2 = float(lat1), float(lon1), float(lat2), float(lon2)
+     except (TypeError, ValueError):
+         return None
++    if not all(math.isfinite(v) for v in (lat1, lon1, lat2, lon2)):
++        return None
+     R = 6371000  # Radius bumi dalam meter
+     phi1 = math.radians(lat1)
+     phi2 = math.radians(lat2)
+@@ -95,7 +97,7 @@
+     deltaLambda = math.radians(lon2 - lon1)
+     a = (math.sin(deltaPhi / 2) ** 2 +
+          math.cos(phi1) * math.cos(phi2) * (math.sin(deltaLambda / 2) ** 2))
+-    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
++    c = 2 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+     return round(R * c)
+ 
+ 
+@@ -162,6 +164,12 @@
+         acc = float(accuracy) if accuracy is not None and accuracy != '' else None
+     except (TypeError, ValueError):
+         return False, "Format koordinat lokasi GPS tidak valid."
++
++    if not (math.isfinite(lat) and math.isfinite(lon)) or not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
++        return False, "Koordinat lokasi GPS di luar jangkauan geografis yang sah."
++
++    if acc is not None and not math.isfinite(acc):
++        return False, "Nilai akurasi GPS tidak valid (NaN/Infinity)."
+ 
+     # 1. Batas fisik akurasi sensor
+     if acc is not None:
+--- a/backend/routes/pelanggaran_routes.py
++++ b/backend/routes/pelanggaran_routes.py
+@@ -330,6 +330,9 @@
+         except (ValueError, TypeError):
+             return jsonify({"success": False, "message": "Poin tidak valid."}), 400
+ 
++        if poin <= 0 or poin > 100:
++            return jsonify({"success": False, "message": "Poin harus berada dalam rentang valid antara 1 hingga 100."}), 400
++
+         if not nama_penanggung_jawab:
+             return jsonify({"success": False, "message": "Nama Guru / Tendik penanggung jawab wajib diisi."}), 400
+ 
+@@ -360,6 +363,11 @@
+         curr_sem = cfg.semester if cfg and cfg.semester else "Ganjil"
+ 
+         saved_sig = save_base64_file(tanda_tangan_siswa, subfolder='signatures', prefix=f"sig_pelanggaran_{nis}")
++        if not saved_sig:
++            return jsonify({
++                "success": False,
++                "message": "Format tanda tangan digital siswa tidak valid (wajib citra PNG/JPG/WEBP maksimal 250 KB)."
++            }), 400
+         record = PelanggaranSiswa(
+             siswa_id=siswa_id,
+             nis=nis or "-",
+@@ -422,6 +430,12 @@
+     rec = PelanggaranSiswa.query.get(id)
+     if not rec:
+         return jsonify({"success": False, "message": "Catatan pelanggaran tidak ditemukan."}), 404
++
++    if rec.status_verifikasi != "Menunggu Konfirmasi":
++        return jsonify({
++            "success": False,
++            "message": f"Catatan pelanggaran ini sudah diproses sebelumnya ({rec.status_verifikasi})."
++        }), 400
+ 
+     data = request.json or {}
+     raw_aksi = data.get('aksi') or data.get('tindakan')
+--- a/backend/routes/piket_routes.py
++++ b/backend/routes/piket_routes.py
+@@ -88,7 +88,20 @@
+         }), 400
+ 
+     tanda_tangan_petugas = save_base64_file(raw_petugas_sig, subfolder='signatures', prefix="sig_piket_petugas")
+-    tanda_tangan_siswa = save_base64_file(raw_siswa_sig, subfolder='signatures', prefix=f"sig_piket_{siswa.nis}") if raw_siswa_sig else None
++    if not tanda_tangan_petugas:
++        return jsonify({
++            "success": False,
++            "message": "Format tanda tangan digital Guru Piket tidak valid (wajib citra PNG/JPG/WEBP maksimal 250 KB)."
++        }), 400
++
++    tanda_tangan_siswa = None
++    if raw_siswa_sig:
++        tanda_tangan_siswa = save_base64_file(raw_siswa_sig, subfolder='signatures', prefix=f"sig_piket_{siswa.nis}")
++        if not tanda_tangan_siswa:
++            return jsonify({
++                "success": False,
++                "message": "Format tanda tangan digital siswa tidak valid (wajib citra PNG/JPG/WEBP maksimal 250 KB)."
++            }), 400
+ 
+ 
+     # Validasi Geofence Guru Piket: Hanya boleh diterbitkan jika perangkat piket berada di lingkungan SMKN 21
+--- a/backend/routes/staf_routes.py
++++ b/backend/routes/staf_routes.py
+@@ -1,7 +1,7 @@
+ from flask import Blueprint, request, jsonify
+ from werkzeug.security import generate_password_hash
+ from models import db, User
+-from utils.auth_middleware import token_required, role_required
++from utils.auth_middleware import token_required, role_required, invalidate_account_cache
+ from utils.passwords import generate_initial_password, validate_new_password
+ from utils.audit_trail import record_audit_log
+ from utils.file_storage import generate_signed_file_url
+@@ -118,6 +118,7 @@
+         return jsonify({"success": False, "message": "Data akun tidak ditemukan."}), 404
+ 
+     data = request.json or {}
++    old_role = user.role
+     nama = str(data.get('nama', '')).strip()
+     username = str(data.get('username', '')).strip().lower()
+     password = str(data.get('password', '')).strip()
+@@ -143,6 +144,9 @@
+ 
+     try:
+         db.session.commit()
++        invalidate_account_cache(old_role, user.id)
++        if user.role != old_role:
++            invalidate_account_cache(user.role, user.id)
+         current_u = getattr(request, 'current_user', {})
+         record_audit_log(
+             user_id=current_u.get('user_id'),
+@@ -183,6 +187,7 @@
+         role_guru = user.role
+         db.session.delete(user)
+         db.session.commit()
++        invalidate_account_cache(role_guru, id)
+         current_u = getattr(request, 'current_user', {})
+         record_audit_log(
+             user_id=current_u.get('user_id'),
+--- a/backend/routes/pjj_routes.py
++++ b/backend/routes/pjj_routes.py
+@@ -79,10 +79,23 @@
+     - siswa_id: ID siswa
+     - kelas: Nama kelas siswa
+     """
++    current_user = getattr(request, 'current_user', {})
++    user_role = str(current_user.get('role', '')).lower()
++    user_id = current_user.get('user_id')
++
+     siswa_id = request.args.get('siswa_id')
+     kelas_str = request.args.get('kelas', '')
+ 
+-    if siswa_id and not kelas_str:
++    # Anti-IDOR: Siswa hanya diizinkan memeriksa status PJJ akunnya sendiri
++    if user_role == 'siswa':
++        if siswa_id and str(siswa_id) != str(user_id):
++            return jsonify({
++                "success": False,
++                "message": "Akses ditolak: Siswa hanya diperbolehkan memeriksa status PJJ miliknya sendiri."
++            }), 403
++        s = Siswa.query.get(user_id)
++        kelas_str = s.kelas if s else ''
++    elif siswa_id and not kelas_str:
+         s = Siswa.query.get(siswa_id)
+         if s:
+             kelas_str = s.kelas
+@@ -108,7 +121,11 @@
+     current_user = getattr(request, 'current_user', {})
+     updater_name = current_user.get('nama') or current_user.get('identifier') or 'Petugas'
+ 
+-    is_active = bool(data.get('is_active', False))
++    raw_active = data.get('is_active', False)
++    if isinstance(raw_active, str):
++        is_active = raw_active.strip().lower() in ('1', 'true', 'yes', 'on')
++    else:
++        is_active = bool(raw_active)
+     tipe_lingkup = str(data.get('tipe_lingkup', 'tingkat')).strip().lower()
+     if tipe_lingkup not in ['semua', 'tingkat', 'kelas']:
+         tipe_lingkup = 'tingkat'
+--- a/backend/config.py
++++ b/backend/config.py
+@@ -147,12 +147,17 @@
+ 
+ 
+ # Web Push (VAPID) Konfigurasi untuk Notifikasi PWA
+-VAPID_PUBLIC_KEY = os.environ.get(
+-    'VAPID_PUBLIC_KEY',
+-    'BLiQNArTEk6gaz5kYno2DtXVNctZ1d1a4_PeX7SQ60l_VvfYh_P4EObY5asVy155iG8ezfry1kQyOMECgvzdJEw'
+-)
+-VAPID_PRIVATE_KEY = os.environ.get(
+-    'VAPID_PRIVATE_KEY',
+-    '-----BEGIN PRIVATE KEY-----\n<REDACTED_DEV_VAPID_PRIVATE_KEY_PLACEHOLDER>\n-----END PRIVATE KEY-----'
+-)
++# Pada mode produksi (_IS_PROD=True), kunci privat WAJIB berasal dari environment variable (CWE-798).
++if _IS_PROD:
++    VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY') or None
++    VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY') or None
++else:
++    VAPID_PUBLIC_KEY = os.environ.get(
++        'VAPID_PUBLIC_KEY',
++        'BLiQNArTEk6gaz5kYno2DtXVNctZ1d1a4_PeX7SQ60l_VvfYh_P4EObY5asVy155iG8ezfry1kQyOMECgvzdJEw'
++    )
++    VAPID_PRIVATE_KEY = os.environ.get(
++        'VAPID_PRIVATE_KEY',
++        '-----BEGIN PRIVATE KEY-----\n<REDACTED_DEV_VAPID_PRIVATE_KEY_PLACEHOLDER>\n-----END PRIVATE KEY-----'
++    )
+ VAPID_CLAIM_EMAIL = os.environ.get('VAPID_CLAIM_EMAIL', 'mailto:pusat.informasi@smkn21.sch.id')

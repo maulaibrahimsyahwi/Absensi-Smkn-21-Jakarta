@@ -1,0 +1,11 @@
+﻿Risk ID,Modul / Fitur,Lokasi Kode,Ancaman / Potensi Kegagalan,Likelihood (1-5),Impact (1-5),RPN (LxI),Prioritas,Test Cases,Temuan Bug
+RSK-01,Pengajuan Izin & Verifikasi Piket,backend/routes/izin_routes.py,Crash HTTP 500 (NameError) pasca-commit saat hook push gagal & hilangnya catatan AuditLog,4,5,20,High,"TC-01, TC-02, TC-03",BUG-01
+RSK-02,"Autentikasi, RBAC & Perpus Device Binding",backend/utils/auth_middleware.py,Bypass Device Binding akun perpus via omission header X-Device-ID & pelanggaran batas peran,4,5,20,High,"TC-04, TC-05, TC-06, TC-07",BUG-04
+RSK-03,Validasi Anti-Fake GPS & Geofencing,backend/utils/helpers.py,Bypass Zero-Drift/Shared-Pin memakai nilai NaN pada accuracy & crash ValueError pada koordinat NaN/Inf,4,5,20,High,"TC-08, TC-09, TC-10, TC-11",BUG-06
+RSK-04,Layanan Web Push Notification (PWA),backend/routes/push_routes.py,"Unauthenticated deletion (IDOR), bypass Single Active Session pada subscribe, & salah kunci JWT pada /test",5,4,20,High,"TC-12, TC-13, TC-14","BUG-02, BUG-03"
+RSK-05,Validasi E-Signature Disiplin & Piket,backend/routes/pelanggaran_routes.py; piket_routes.py,Bypass kewajiban tanda tangan digital dengan payload non-PNG/XSS yang diam-diam disimpan NULL di DB,4,4,16,High,"TC-15, TC-16, TC-17",BUG-05
+RSK-06,Manajemen Staf & Session Cache RAM,backend/routes/staf_routes.py,Akun staf yang dihapus atau direset sandinya tetap aktif hingga 20 detik akibat cache sesi tidak diinvalidasi,3,5,15,High,"TC-18, TC-19, TC-20",BUG-08
+RSK-07,Logika Poin Disiplin & State Machine,backend/routes/pelanggaran_routes.py,Injeksi poin negatif/ekstrem yang merusak kalkulasi SP1-SP3 & perubahan ulang status verifikasi final,3,4,12,Medium,"TC-21, TC-22, TC-23",BUG-07
+RSK-08,Privasi & Parsing Pengaturan Mode PJJ,backend/routes/pjj_routes.py,Horizontal IDOR enumerasi kelas siswa lain & bug type coercion bool('false') == True,3,4,12,Medium,"TC-24, TC-25, TC-26",BUG-09
+RSK-09,Konfigurasi Kriptografi & Kepatuhan UU PDP,backend/config.py; backend/app.py,Hardcoded ECDSA VAPID private key pada mode produksi (CWE-798) & kebocoran akses dokumen medis,2,5,10,Medium,"TC-27, TC-28",BUG-10
+RSK-10,Integrasi Lintas Modul & Sistem E2E Web,Full-Stack (Flask API + React 19 PWA),"Ketidaksinkronan data antar-modul (Izin->Absensi->Audit, Piket->Pelanggaran->Rekap) & RBAC UI",2,3,6,Low,"TC-29..TC-32, E2E-01..E2E-07",-
