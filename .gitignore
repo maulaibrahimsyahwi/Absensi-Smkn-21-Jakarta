@@ -108,6 +108,7 @@ frontend/build/
 .vite/
 frontend/.vite/
 .vite-inspect/
+*.tsbuildinfo
 
 # Package manager lock & temp files
 .package-lock.json
@@ -171,6 +172,7 @@ $RECYCLE.BIN/
 .system_generated/
 *.tmp
 *.temp
+~$*
 claude_chat.json
 scratch/
 .summer/
