@@ -229,7 +229,9 @@ export function useManajemenPkl() {
     penempatanList.forEach((p) => p.kelas && set.add(p.kelas));
     logbookList.forEach((l) => l.kelas && set.add(l.kelas));
     siswaXiiList.forEach((s) => s.kelas && set.add(s.kelas));
-    return Array.from(set).sort();
+    return Array.from(set).sort((a, b) =>
+      a.localeCompare(b, "id", { numeric: true }),
+    );
   }, [penempatanList, logbookList, siswaXiiList]);
 
   const jurusanOptions = useMemo(() => {
@@ -241,7 +243,9 @@ export function useManajemenPkl() {
         .filter(Boolean)
         .forEach((j) => set.add(j));
     });
-    return Array.from(set).sort();
+    return Array.from(set).sort((a, b) =>
+      a.localeCompare(b, "id", { numeric: true }),
+    );
   }, [tempatList]);
 
   const tahunAjaranOptions = useMemo(() => {
@@ -250,7 +254,9 @@ export function useManajemenPkl() {
       (t.tahun_ajaran_list || []).forEach((ta) => ta && set.add(ta)),
     );
     penempatanList.forEach((p) => p.tahun_ajaran && set.add(p.tahun_ajaran));
-    return Array.from(set).sort().reverse();
+    return Array.from(set).sort((a, b) =>
+      b.localeCompare(a, "id", { numeric: true }),
+    );
   }, [tempatList, penempatanList]);
 
   // Map of student ID -> active company name (for picker hints)

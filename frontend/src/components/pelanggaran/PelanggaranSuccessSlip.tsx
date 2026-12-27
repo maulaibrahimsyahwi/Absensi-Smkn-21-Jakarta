@@ -36,7 +36,7 @@ export default function PelanggaranSuccessSlip({
           </div>
         </div>
 
-        <table className="w-full text-xs mb-6">
+        <table role="presentation" className="w-full text-xs mb-6">
           <tbody>
             <tr>
               <td className="w-36 py-1 font-semibold">Nama Siswa</td>

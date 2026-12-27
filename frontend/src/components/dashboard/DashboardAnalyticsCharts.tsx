@@ -45,8 +45,8 @@ function extractDateKey(waktu?: string): string | null {
 function formatDateShort(isoDate: string): string {
   const parts = isoDate.split("-");
   if (parts.length !== 3) return isoDate;
-  const day = parseInt(parts[2], 10);
-  const mon = parseInt(parts[1], 10) - 1;
+  const day = Number.parseInt(parts[2], 10);
+  const mon = Number.parseInt(parts[1], 10) - 1;
   return `${day} ${MONTH_SHORT_ID[mon] || parts[1]}`;
 }
 

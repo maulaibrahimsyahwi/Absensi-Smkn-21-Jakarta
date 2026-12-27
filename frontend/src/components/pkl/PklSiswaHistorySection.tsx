@@ -125,14 +125,15 @@ export function PklSiswaPhotoLightbox({
   if (!previewFoto) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[85] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <div
-        className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 z-[85] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Tutup pratinjau foto"
+        tabIndex={-1}
+        onClick={onClose}
+        className="fixed inset-0 cursor-default bg-transparent"
+      />
+      <div className="relative z-10 max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl">
         <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
           <p className="text-xs font-bold text-slate-900">Foto Kegiatan PKL</p>
           <button

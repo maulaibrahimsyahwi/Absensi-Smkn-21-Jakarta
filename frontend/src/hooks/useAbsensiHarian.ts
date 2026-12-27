@@ -169,7 +169,7 @@ export function useAbsensiHarian() {
             if (driftSec > 120) {
               setIsTimeTampered(true);
               setTimeDriftSeconds(Math.round(driftSec));
-              speakTimeTamperedWarning();
+              void speakTimeTamperedWarning();
             } else {
               setIsTimeTampered(false);
             }
@@ -460,7 +460,7 @@ export function useAbsensiHarian() {
         // Server tidak bisa memastikan siapa (kembar / sangat mirip): minta faktor kedua, bukan menolak
         const dd = err.response?.data;
         if (dd?.needs_disambiguation && dd?.ticket) {
-          if (!override) speakIndonesian("Masukkan tiga digit terakhir NIS.");
+          if (!override) void speakIndonesian("Masukkan tiga digit terakhir NIS.");
           setDisambig({
             ticket: dd.ticket,
             digits: dd.digits || 3,
@@ -760,7 +760,7 @@ export function useAbsensiHarian() {
 
   const handleOfflineSynced = useCallback((count: number) => {
     setOfflineQueueCount(getOfflineQueue().length);
-    speakIndonesian(`Sinkronisasi ${count} presensi offline berhasil.`);
+    void speakIndonesian(`Sinkronisasi ${count} presensi offline berhasil.`);
   }, []);
 
   const jamBukaLabel = formatScheduleLabel(attendanceToday?.jam_buka, "05:00");

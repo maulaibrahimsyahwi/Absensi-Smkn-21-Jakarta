@@ -7,6 +7,7 @@ and sample data, and serves HTTP on 127.0.0.1:5000 for Vite proxy + Playwright E
 """
 
 import os
+import secrets
 import sys
 import tempfile
 import atexit
@@ -19,10 +20,11 @@ BACKEND_DIR = os.path.join(PROJECT_ROOT, "backend")
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-os.environ.setdefault("DATABASE_URL", "postgresql://qa_e2e:qa_e2e@127.0.0.1:5432/qa_e2e")
+# Placeholder skema PostgreSQL tanpa kredensial (sebelum dioverride ke SQLite lokal terisolasi di bawah)
+os.environ.setdefault("DATABASE_URL", "postgresql://127.0.0.1:5432/qa_e2e")
 os.environ["FLASK_ENV"] = "development"
-os.environ["SECRET_KEY"] = "qa_e2e_secret_key_smkn21_2026_isolated_server_key_99887766"
-os.environ["JWT_SECRET_KEY"] = "qa_e2e_jwt_secret_key_smkn21_2026_isolated_server_key_11223344"
+os.environ.setdefault("SECRET_KEY", secrets.token_hex(32))
+os.environ.setdefault("JWT_SECRET_KEY", secrets.token_hex(32))
 os.environ["CORS_ORIGINS"] = "https://localhost:5173,https://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5173"
 
 TMP_DIR = tempfile.mkdtemp(prefix="smkn21_e2e_db_")

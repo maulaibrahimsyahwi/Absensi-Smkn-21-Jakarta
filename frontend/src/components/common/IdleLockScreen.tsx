@@ -274,7 +274,7 @@ export default function IdleLockScreen() {
     } catch {
       /* abaikan */
     }
-    logout();
+    void logout();
     window.location.href = "/login";
   };
 

@@ -118,7 +118,7 @@ export const PIKET_APPROVE_BTN =
 /* ------------------------------------------------------------------ */
 
 export function addMinutesToHHMM(hhmm: string, addMinutes: number): string {
-  const parts = hhmm.split(":").map((n) => parseInt(n, 10));
+  const parts = hhmm.split(":").map((n) => Number.parseInt(n, 10));
   if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) {
     return hhmm;
   }

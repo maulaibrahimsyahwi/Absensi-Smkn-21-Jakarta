@@ -15,7 +15,7 @@ Mode 2 - A/B aturan cahaya (FACE_LUMA_GATE) pada pasangan enrolment vs probe:
      "face_or_frame". Aktifkan "face_or_frame" HANYA bila genuine naik tanpa impostor mendekati 0,363.
 Tidak ada gambar yang diunggah/disimpan; hanya angka yang dicetak.
 """
-import argparse, glob, os, sys
+import argparse, glob, itertools, os, sys
 import numpy as np, cv2
 
 sys.path.insert(0, os.getcwd())
@@ -34,10 +34,31 @@ def pct(a, qs=(1, 5, 50, 95, 99, 99.5)):
     return "  ".join(f"p{q}={np.percentile(a, q):.3g}" for q in qs) if len(a) else "(kosong)"
 
 
+def _resolve_safe_dir(folder: str) -> str:
+    """Validasi direktori input CLI berada di dalam direktori kerja aktif (anti path traversal)."""
+    base_dir = os.path.realpath(os.getcwd())
+    candidate = os.path.realpath(os.path.join(base_dir, folder))
+    if candidate != base_dir and not candidate.startswith(base_dir + os.sep):
+        raise ValueError("Folder kalibrasi harus berada di dalam direktori kerja aktif.")
+    if not os.path.isdir(candidate):
+        raise ValueError(f"Folder kalibrasi tidak ditemukan: {candidate}")
+    return candidate
+
+
+def _is_within_dir(path: str, parent_dir: str) -> bool:
+    real_path = os.path.realpath(path)
+    return real_path.startswith(parent_dir + os.sep)
+
+
 def mode_metrics(folder, width):
+    safe_folder = _resolve_safe_dir(folder)
     rows = {"glare_ratio": [], "face_sharpness": [], "face_sharpness_crop": [], "openness_score": []}
     miss = 0
-    files = sorted(sum((glob.glob(os.path.join(folder, "**", e), recursive=True) for e in ("*.jpg", "*.jpeg", "*.png")), []))
+    matched = itertools.chain.from_iterable(
+        glob.glob(os.path.join(safe_folder, "**", e), recursive=True)
+        for e in ("*.jpg", "*.jpeg", "*.png")
+    )
+    files = sorted(f for f in matched if _is_within_dir(f, safe_folder))
     for f in files:
         im = cv2.imread(f)
         if im is None:
@@ -69,10 +90,24 @@ def embed(path, mode):
 
 
 def mode_illum(folder, n_enroll):
-    ids = sorted(d for d in os.listdir(folder) if os.path.isdir(os.path.join(folder, d)))
+    safe_folder = _resolve_safe_dir(folder)
+    ids = sorted(
+        d for d in os.listdir(safe_folder)
+        if d not in (".", "..")
+        and os.sep not in d
+        and (not os.altsep or os.altsep not in d)
+        and os.path.isdir(os.path.join(safe_folder, d))
+    )
     data = {}
     for sid in ids:
-        files = sorted(sum((glob.glob(os.path.join(folder, sid, e)) for e in ("*.jpg", "*.jpeg", "*.png")), []))
+        sid_dir = os.path.realpath(os.path.join(safe_folder, sid))
+        if not sid_dir.startswith(safe_folder + os.sep):
+            continue
+        matched = itertools.chain.from_iterable(
+            glob.glob(os.path.join(sid_dir, e))
+            for e in ("*.jpg", "*.jpeg", "*.png")
+        )
+        files = sorted(f for f in matched if _is_within_dir(f, sid_dir))
         if len(files) > n_enroll:
             data[sid] = (files[:n_enroll], files[n_enroll:])
     for mode in ("frame", "face_or_frame"):

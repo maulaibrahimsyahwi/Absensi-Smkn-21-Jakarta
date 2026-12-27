@@ -51,11 +51,12 @@ function escapeHtml(raw: unknown): string {
 }
 
 function sanitizeFilenameSegment(raw: string): string {
-  return raw
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 48);
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]+/g, "_");
+  let start = 0;
+  let end = cleaned.length;
+  while (start < end && cleaned[start] === "_") start += 1;
+  while (end > start && cleaned[end - 1] === "_") end -= 1;
+  return cleaned.slice(start, end).slice(0, 48);
 }
 
 function formatPelanggaranDate(item: SuratPanggilanPelanggaranItem): string {

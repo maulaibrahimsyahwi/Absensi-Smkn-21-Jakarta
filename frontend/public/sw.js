@@ -3,7 +3,7 @@
 // Memberikan kemampuan PWA Offline-Aware, Cache Cepat, & Background Sync
 // ====================================================================
 
-const CACHE_NAME = "smkn21-absensi-cache-v9";
+const CACHE_NAME = "smkn21-absensi-cache-v10";
 
 // Aset statis inti yang dicache saat instalasi service worker
 const CORE_ASSETS = [
@@ -183,6 +183,9 @@ self.addEventListener("sync", (event) => {
 // 4b. Pembersihan Cache Berkas Privat Saat Logout (UU PDP / AUD-06)
 // ====================================================================
 self.addEventListener("message", (event) => {
+  if (event.origin !== self.location.origin) {
+    return;
+  }
   if (event.data?.type === "PURGE_SENSITIVE_CACHE") {
     event.waitUntil(
       caches.keys().then((names) =>

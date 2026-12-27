@@ -142,7 +142,7 @@ export function parseMinutes(hhmm?: string, fallbackMinutes = 390): number {
   if (!hhmm) return fallbackMinutes;
   const match = hhmm.match(/(\d{1,2}):(\d{2})/);
   if (!match) return fallbackMinutes;
-  return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+  return Number.parseInt(match[1], 10) * 60 + Number.parseInt(match[2], 10);
 }
 
 export function getNowWibParts(): WibNowParts {
@@ -153,7 +153,7 @@ export function getNowWibParts(): WibNowParts {
     minute: "2-digit",
     hour12: false,
   }).format(now);
-  const [h, m] = fmtTime.split(":").map((n) => parseInt(n, 10));
+  const [h, m] = fmtTime.split(":").map((n) => Number.parseInt(n, 10));
   const dateLabel = new Intl.DateTimeFormat("id-ID", {
     timeZone: "Asia/Jakarta",
     weekday: "long",
@@ -162,7 +162,7 @@ export function getNowWibParts(): WibNowParts {
     year: "numeric",
   }).format(now);
   return {
-    minutes: (isNaN(h) ? 0 : h) * 60 + (isNaN(m) ? 0 : m),
+    minutes: (Number.isNaN(h) ? 0 : h) * 60 + (Number.isNaN(m) ? 0 : m),
     hhmm: fmtTime,
     dateLabel,
   };

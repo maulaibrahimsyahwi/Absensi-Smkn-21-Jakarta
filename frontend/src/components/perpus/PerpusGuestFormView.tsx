@@ -341,10 +341,14 @@ export default function PerpusGuestFormView({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      <label
+                        htmlFor="perpus-guest-name"
+                        className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      >
                         Nama Lengkap <span className="text-rose-500">*</span>
                       </label>
                       <input
+                        id="perpus-guest-name"
                         type="text"
                         required
                         maxLength={120}
@@ -355,7 +359,10 @@ export default function PerpusGuestFormView({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      <label
+                        htmlFor="perpus-guest-contact"
+                        className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      >
                         No. HP / WhatsApp{" "}
                         <span className="text-slate-400 font-normal">
                           (Opsional)
@@ -364,6 +371,7 @@ export default function PerpusGuestFormView({
                       <div className="relative">
                         <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
+                          id="perpus-guest-contact"
                           type="tel"
                           maxLength={60}
                           value={guestContact}

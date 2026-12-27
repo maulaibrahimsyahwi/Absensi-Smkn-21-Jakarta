@@ -10,7 +10,7 @@ Live E2E System Testing Orchestrator (Pertemuan 11)
 
 import os
 import sys
-import ssl
+import socket
 import time
 import urllib.request
 import subprocess
@@ -29,16 +29,26 @@ CHROMIUM_HEADLESS_EXE = os.path.expandvars(
 )
 
 
-def wait_for_url(url, timeout=60, ignore_ssl=False):
-    ctx = ssl._create_unverified_context() if ignore_ssl else None
+def wait_for_url(url, timeout=60):
     t0 = time.time()
     while time.time() - t0 < timeout:
         try:
             req = urllib.request.Request(url, method="GET")
-            with urllib.request.urlopen(req, timeout=3, context=ctx) as resp:
+            with urllib.request.urlopen(req, timeout=3) as resp:
                 if resp.status < 500:
                     return True
         except Exception:
+            time.sleep(0.8)
+    return False
+
+
+def wait_for_tcp_port(host, port, timeout=60):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            with socket.create_connection((host, port), timeout=3):
+                return True
+        except OSError:
             time.sleep(0.8)
     return False
 
@@ -109,7 +119,7 @@ def main():
             stdout=frontend_log,
             stderr=subprocess.STDOUT,
         )
-        if not wait_for_url("https://127.0.0.1:5173/", timeout=45, ignore_ssl=True):
+        if not wait_for_tcp_port("127.0.0.1", 5173, timeout=45):
             print("[ORCHESTRATOR] ERROR: Frontend Vite server failed to start within 45s!", flush=True)
             return 1
         print("[ORCHESTRATOR] Frontend ready at https://127.0.0.1:5173/", flush=True)

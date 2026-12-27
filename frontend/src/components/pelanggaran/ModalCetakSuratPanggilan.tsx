@@ -211,18 +211,20 @@ export default function ModalCetakSuratPanggilan({
       : [];
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+      <button
+        type="button"
+        aria-label="Tutup pratinjau surat panggilan"
+        tabIndex={-1}
+        onClick={onClose}
+        className="fixed inset-0 cursor-default bg-transparent"
+      />
       {/* Modal Container */}
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="surat-panggilan-title"
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl h-[94dvh] max-h-[94dvh] flex flex-col overflow-hidden border border-slate-200/90"
+        className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-6xl h-[94dvh] max-h-[94dvh] flex flex-col overflow-hidden border border-slate-200/90"
       >
         {/* Top Toolbar */}
         <div className="px-4 py-3 sm:px-5 bg-white border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3 shrink-0">
@@ -548,7 +550,7 @@ export default function ModalCetakSuratPanggilan({
 
               {/* Header Surat (2 Kolom Sejajar Tanpa Tabrakan) */}
               <div className="grid grid-cols-1 sm:grid-cols-[1fr_215px] gap-4 items-start mb-5 text-[12px] sm:text-[13px]">
-                <table className="w-full border-collapse">
+                <table role="presentation" className="w-full border-collapse">
                   <tbody>
                     <tr>
                       <td className="w-[70px] py-0.5 align-top">Nomor</td>
@@ -601,7 +603,7 @@ export default function ModalCetakSuratPanggilan({
 
                 {/* Kotak Identitas Siswa (Titik Dua Lurus Sempurna) */}
                 <div className="bg-slate-50/90 px-4 py-3 rounded-lg border border-slate-200 text-[12px] sm:text-[12.5px] font-sans">
-                  <table className="w-full border-collapse">
+                  <table role="presentation" className="w-full border-collapse">
                     <tbody>
                       <tr>
                         <td className="w-[116px] sm:w-[132px] py-0.5 align-top text-slate-500">
@@ -679,7 +681,7 @@ export default function ModalCetakSuratPanggilan({
 
                 {/* Rincian Pertemuan */}
                 <div className="pl-2 sm:pl-6 text-[12px] sm:text-[12.5px] font-sans">
-                  <table className="w-full border-collapse">
+                  <table role="presentation" className="w-full border-collapse">
                     <tbody>
                       <tr>
                         <td className="w-[108px] sm:w-[120px] py-0.5 align-top text-slate-600">

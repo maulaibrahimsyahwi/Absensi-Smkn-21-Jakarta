@@ -192,7 +192,7 @@ def register_face():
                     if nq > 0:
                         q = q / nq
                     sims = np.dot(other_mat_norm, q)
-                    for j in np.where(sims >= 0.45)[0]:
+                    for j in np.nonzero(sims >= 0.45)[0]:
                         sid_j = other_s_ids[int(j)]
                         conflicts[sid_j] = max(conflicts.get(sid_j, 0.0), float(sims[int(j)]))
 

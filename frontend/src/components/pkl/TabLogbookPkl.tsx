@@ -172,9 +172,9 @@ export default function TabLogbookPkl({
       <section className="rounded-[22px] border border-white/95 bg-white shadow-[0_12px_32px_rgba(37,99,235,0.065),0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
           <div className="lg:col-span-3 space-y-1">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <p className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Tanggal Pantauan
-            </label>
+            </p>
             <div className="flex items-center gap-1.5">
               <div className="flex-1 min-w-0">
                 <CustomDatePicker
@@ -201,9 +201,9 @@ export default function TabLogbookPkl({
           </div>
 
           <div className="lg:col-span-2 space-y-1">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <p className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Kelas XII
-            </label>
+            </p>
             <CustomDropdown
               value={logbookKelasFilter}
               onChange={(v) => onLogbookKelasFilterChange(String(v))}
@@ -217,9 +217,9 @@ export default function TabLogbookPkl({
           </div>
 
           <div className="lg:col-span-3 space-y-1">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <p className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Mitra DUDI / Perusahaan
-            </label>
+            </p>
             <CustomDropdown
               value={logbookTempatFilter}
               onChange={(v) => onLogbookTempatFilterChange(String(v))}
@@ -237,12 +237,16 @@ export default function TabLogbookPkl({
           </div>
 
           <div className="lg:col-span-4 space-y-1">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <label
+              htmlFor="logbook-pkl-search"
+              className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
+            >
               Cari Siswa / Isi Kegiatan
             </label>
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id="logbook-pkl-search"
                 type="text"
                 value={logbookSearch}
                 onChange={(e) => onLogbookSearchChange(e.target.value)}

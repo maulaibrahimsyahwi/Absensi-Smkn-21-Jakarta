@@ -8,8 +8,9 @@ Membuat / mereset 4 akun pengujian terisolasi:
 """
 
 import os
+import secrets
 import sys
-from datetime import datetime, date
+from datetime import date
 
 # Pastikan path import terarah ke backend
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -22,11 +23,22 @@ from utils.auth_security import clear_login_attempts
 from utils.crypto_utils import encrypt_field
 
 
+def _get_dummy_password(env_name: str) -> str:
+    """Ambil password akun lab dari environment variable atau buat acak per sesi."""
+    val = os.environ.get(env_name, "").strip()
+    return val if val else secrets.token_urlsafe(16)
+
+
 def setup_scan_accounts():
     if _IS_PROD or os.environ.get("ALLOW_DUMMY_ACCOUNTS") != "1":
         raise SystemExit(
             "BLOCKED: Skrip akun dummy dilarang berjalan di lingkungan produksi atau tanpa ALLOW_DUMMY_ACCOUNTS=1."
         )
+    admin_pw = _get_dummy_password("SCAN_ADMIN_PASSWORD")
+    piket_pw = _get_dummy_password("SCAN_PIKET_PASSWORD")
+    siswa_a_pw = _get_dummy_password("SCAN_SISWA_A_PASSWORD")
+    siswa_b_pw = _get_dummy_password("SCAN_SISWA_B_PASSWORD")
+
     with app.app_context():
         print("==================================================")
         print("[SETUP] MENYIAPKAN AKUN DUMMY UNTUK AUDIT FASE 2")
@@ -39,13 +51,13 @@ def setup_scan_accounts():
                 username='scan-admin',
                 nama='Scan Admin Lab',
                 role='admin',
-                password=generate_password_hash('ScanAdmin123!', method='scrypt'),
+                password=generate_password_hash(admin_pw, method='scrypt'),
                 must_change_password=False
             )
             db.session.add(admin_user)
             print("[+] Akun scan-admin dibuat.")
         else:
-            admin_user.password = generate_password_hash('ScanAdmin123!', method='scrypt')
+            admin_user.password = generate_password_hash(admin_pw, method='scrypt')
             admin_user.must_change_password = False
             print("[*] Akun scan-admin diperbarui (password direset).")
 
@@ -56,13 +68,13 @@ def setup_scan_accounts():
                 username='scan-piket',
                 nama='Scan Guru Piket Lab',
                 role='piket',
-                password=generate_password_hash('ScanPiket123!', method='scrypt'),
+                password=generate_password_hash(piket_pw, method='scrypt'),
                 must_change_password=False
             )
             db.session.add(piket_user)
             print("[+] Akun scan-piket dibuat.")
         else:
-            piket_user.password = generate_password_hash('ScanPiket123!', method='scrypt')
+            piket_user.password = generate_password_hash(piket_pw, method='scrypt')
             piket_user.must_change_password = False
             print("[*] Akun scan-piket diperbarui (password direset).")
 
@@ -74,14 +86,14 @@ def setup_scan_accounts():
                 nama='Scan Siswa A Lab',
                 kelas='XII PPLG 1',
                 status='Aktif',
-                password=generate_password_hash('ScanSiswaA123!', method='scrypt'),
+                password=generate_password_hash(siswa_a_pw, method='scrypt'),
                 must_change_password=False,
                 foto_profil='/static/uploads/avatars/avatar_siswa_scan_a.jpg'
             )
             db.session.add(siswa_a)
             print("[+] Akun Siswa A (NIS: 99901) dibuat.")
         else:
-            siswa_a.password = generate_password_hash('ScanSiswaA123!', method='scrypt')
+            siswa_a.password = generate_password_hash(siswa_a_pw, method='scrypt')
             siswa_a.must_change_password = False
             print("[*] Akun Siswa A (NIS: 99901) diperbarui.")
 
@@ -93,14 +105,14 @@ def setup_scan_accounts():
                 nama='Scan Siswa B Lab',
                 kelas='XII PPLG 2',
                 status='Aktif',
-                password=generate_password_hash('ScanSiswaB123!', method='scrypt'),
+                password=generate_password_hash(siswa_b_pw, method='scrypt'),
                 must_change_password=False,
                 foto_profil='/static/uploads/avatars/avatar_siswa_scan_b.jpg'
             )
             db.session.add(siswa_b)
             print("[+] Akun Siswa B (NIS: 99902) dibuat.")
         else:
-            siswa_b.password = generate_password_hash('ScanSiswaB123!', method='scrypt')
+            siswa_b.password = generate_password_hash(siswa_b_pw, method='scrypt')
             siswa_b.must_change_password = False
             print("[*] Akun Siswa B (NIS: 99902) diperbarui.")
 

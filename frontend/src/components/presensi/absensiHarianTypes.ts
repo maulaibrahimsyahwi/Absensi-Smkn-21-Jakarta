@@ -122,7 +122,7 @@ export function formatScheduleLabel(
   raw: string | undefined,
   fallback: string,
 ): string {
-  return (raw || fallback).replace(/\s*WIB$/i, "");
+  return (raw || fallback).trimEnd().replace(/WIB$/i, "").trimEnd();
 }
 
 export function getClientTimestampMs(): number {

@@ -188,7 +188,11 @@ export function AbsensiAlreadyAttendedOverlay({
           <div className={dlRowCls}>
             <dt className="text-slate-500">Waktu Presensi</dt>
             <dd className="font-semibold tabular-nums text-slate-900">
-              {(attendanceToday.data?.waktu || "-").replace(/\s*WIB$/i, "")} WIB
+              {(attendanceToday.data?.waktu || "-")
+                .trimEnd()
+                .replace(/WIB$/i, "")
+                .trimEnd()}{" "}
+              WIB
             </dd>
           </div>
           <div className={dlRowCls}>

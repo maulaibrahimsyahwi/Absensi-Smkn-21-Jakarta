@@ -68,10 +68,12 @@ function normalizeExcelDate(raw: unknown): string {
 }
 
 function normalizeHeaderKey(key: string): string {
-  return key
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  const cleaned = key.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  let start = 0;
+  let end = cleaned.length;
+  while (start < end && cleaned[start] === "_") start += 1;
+  while (end > start && cleaned[end - 1] === "_") end -= 1;
+  return cleaned.slice(start, end);
 }
 
 function pickCol(obj: Record<string, unknown>, aliases: string[]): unknown {
@@ -337,12 +339,13 @@ export default function ModalImportPklExcel({
           accept=".xlsx,.xls,.csv"
           className="hidden"
           onChange={(e) => {
-            handleProcessFile(e.target.files?.[0]);
+            void handleProcessFile(e.target.files?.[0]);
             e.target.value = "";
           }}
         />
 
-        <div
+        <button
+          type="button"
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragging(true);
@@ -351,10 +354,10 @@ export default function ModalImportPklExcel({
           onDrop={(e) => {
             e.preventDefault();
             setIsDragging(false);
-            handleProcessFile(e.dataTransfer.files?.[0]);
+            void handleProcessFile(e.dataTransfer.files?.[0]);
           }}
           onClick={() => fileInputRef.current?.click()}
-          className={`rounded-2xl border-2 border-dashed p-5 text-center transition cursor-pointer ${
+          className={`w-full rounded-2xl border-2 border-dashed p-5 text-center transition cursor-pointer ${
             isDragging
               ? "border-blue-500 bg-blue-50"
               : "border-slate-200 hover:border-blue-400 bg-slate-50/50 hover:bg-blue-50/30"
@@ -381,7 +384,7 @@ export default function ModalImportPklExcel({
               </p>
             </div>
           )}
-        </div>
+        </button>
 
         {/* Langkah 3: Ringkasan & Tabel Pratinjau Validasi */}
         {summary && (

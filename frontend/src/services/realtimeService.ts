@@ -209,7 +209,7 @@ class RealtimeBus {
       // ignore
     }
 
-    Promise.allSettled(list.map((m) => api.post("/realtime/notify", { module: m })));
+    void Promise.allSettled(list.map((m) => api.post("/realtime/notify", { module: m })));
     this.notifySubscribers(list, true);
   }
 

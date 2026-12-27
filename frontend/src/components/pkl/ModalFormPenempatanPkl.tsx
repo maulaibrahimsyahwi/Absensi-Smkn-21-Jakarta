@@ -253,14 +253,19 @@ export default function ModalFormPenempatanPkl({
                   const checked = selectedSiswaIds.includes(s.id);
                   const existingCompany = activePlacementBySiswa.get(s.id);
                   return (
-                    <label
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={checked}
                       key={s.id}
-                      className={`px-3 py-2.5 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${
+                      onClick={() => onToggleSelectSiswa(s.id)}
+                      className={`w-full text-left px-3 py-2.5 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${
                         checked ? "bg-blue-50/70" : "hover:bg-slate-50"
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
+                          aria-hidden="true"
                           className={`w-4 h-4 rounded-md border grid place-items-center shrink-0 transition-colors ${
                             checked
                               ? "bg-blue-600 border-blue-600 text-white"
@@ -269,12 +274,6 @@ export default function ModalFormPenempatanPkl({
                         >
                           {checked && <Check className="w-3 h-3" />}
                         </span>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => onToggleSelectSiswa(s.id)}
-                          className="sr-only"
-                        />
                         <div className="min-w-0">
                           <p className="font-bold text-slate-900 truncate">
                             {s.nama}
@@ -287,7 +286,7 @@ export default function ModalFormPenempatanPkl({
                           </p>
                         </div>
                       </div>
-                    </label>
+                    </button>
                   );
                 })
               )}

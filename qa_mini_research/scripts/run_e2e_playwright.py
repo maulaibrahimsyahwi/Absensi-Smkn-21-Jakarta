@@ -93,7 +93,8 @@ def run_e2e_suite():
             page.wait_for_selector("body", state="visible")
             page.wait_for_timeout(1400)
             body_text = page.locator("body").inner_text()
-            assert "SMKN 21" in body_text or "Presensi" in body_text
+            if "SMKN 21" not in body_text and "Presensi" not in body_text:
+                raise RuntimeError("Konten utama halaman beranda SMKN 21 tidak ditemukan")
             shot1 = os.path.join(SCREENSHOT_DIR, "01_home_page.png")
             page.screenshot(path=shot1, full_page=False)
             record("E2E-01", "Halaman Beranda Publik SMKN 21 Jakarta", "PASS", time.time() - t0, "Halaman tampil lengkap & responsif", "screenshots/01_home_page.png")
@@ -106,7 +107,8 @@ def run_e2e_suite():
             page.goto(f"{BASE_URL}/kebijakan-privasi", wait_until="domcontentloaded")
             page.wait_for_timeout(1200)
             body_text = page.locator("body").inner_text()
-            assert "Privasi" in body_text or "PDP" in body_text or "Biometrik" in body_text
+            if "Privasi" not in body_text and "PDP" not in body_text and "Biometrik" not in body_text:
+                raise RuntimeError("Konten kebijakan privasi biometrik tidak ditemukan")
             shot_pdp = os.path.join(SCREENSHOT_DIR, "02_kebijakan_privasi_pdp.png")
             page.screenshot(path=shot_pdp, full_page=False)
             record("E2E-02", "Halaman Kebijakan Privasi Biometrik (UU PDP)", "PASS", time.time() - t0, "Dokumen kepatuhan privasi dapat diakses publik", "screenshots/02_kebijakan_privasi_pdp.png")
@@ -124,7 +126,8 @@ def run_e2e_suite():
             alert = page.locator("[role='alert']")
             alert.wait_for(state="visible", timeout=10000)
             err_text = alert.inner_text()
-            assert len(err_text) > 5
+            if len(err_text) <= 5:
+                raise RuntimeError("Pesan alert error login terlalu pendek atau kosong")
             shot2 = os.path.join(SCREENSHOT_DIR, "03_login_invalid_error.png")
             page.screenshot(path=shot2, full_page=False)
             record("E2E-03", "Penolakan Login Kredensial Salah (Negative Test)", "PASS", time.time() - t0, f"Alert: {err_text[:70]}", "screenshots/03_login_invalid_error.png")
@@ -141,7 +144,8 @@ def run_e2e_suite():
             page.get_by_text("Budi Santoso").first.wait_for(state="visible", timeout=12000)
             page.wait_for_timeout(500)
             body_text = page.locator("body").inner_text()
-            assert "Budi Santoso" in body_text and "XI PPLG 1" in body_text
+            if "Budi Santoso" not in body_text or "XI PPLG 1" not in body_text:
+                raise RuntimeError("Data identitas siswa pada portal tidak tampil sesuai harapan")
             shot3 = os.path.join(SCREENSHOT_DIR, "04_portal_siswa.png")
             page.screenshot(path=shot3, full_page=False)
             record("E2E-04", "Login Siswa Valid & Rendering Portal Siswa", "PASS", time.time() - t0, f"URL={page.url}", "screenshots/04_portal_siswa.png")
@@ -153,7 +157,8 @@ def run_e2e_suite():
         try:
             page.goto(f"{BASE_URL}/portal-admin", wait_until="domcontentloaded")
             page.wait_for_timeout(1400)
-            assert "/portal-admin" not in page.url, f"RBAC gagal! Siswa berhasil membuka {page.url}"
+            if "/portal-admin" in page.url:
+                raise RuntimeError(f"RBAC gagal! Siswa berhasil membuka {page.url}")
             shot4 = os.path.join(SCREENSHOT_DIR, "05_rbac_siswa_blocked.png")
             page.screenshot(path=shot4, full_page=False)
             record("E2E-05", "Penegakan RBAC Frontend (Siswa Ditolak dari /portal-admin)", "PASS", time.time() - t0, f"Dialihkan aman ke {page.url}", "screenshots/05_rbac_siswa_blocked.png")
@@ -203,7 +208,8 @@ def run_e2e_suite():
             page.goto(f"{BASE_URL}/halaman-tidak-terdaftar-qa", wait_until="domcontentloaded")
             page.wait_for_timeout(1000)
             body_404 = page.locator("body").inner_text()
-            assert "404" in body_404 or "Tidak Ditemukan" in body_404 or "tidak ditemukan" in body_404.lower()
+            if "404" not in body_404 and "tidak ditemukan" not in body_404.lower():
+                raise RuntimeError("Halaman fallback 404 tidak tampil sesuai harapan")
             record("E2E-07", "Login Administrator -> Portal Admin & Penanganan Rute 404", "PASS", time.time() - t0, "Portal Admin & NotFound page valid", "screenshots/08_portal_admin.png")
         except Exception as e:
             record("E2E-07", "Login Administrator -> Portal Admin & Penanganan Rute 404", "FAIL", time.time() - t0, str(e))

@@ -130,7 +130,7 @@ export function usePengajuanIzinForm() {
   // Deteksi lokasi awal secara aman tanpa sinkron setState langsung di tubuh effect
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve().then(() => {
+    void Promise.resolve().then(() => {
       if (!cancelled) {
         ambilLokasiGPS();
       }

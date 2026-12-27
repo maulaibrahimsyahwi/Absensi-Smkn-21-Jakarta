@@ -34,14 +34,21 @@ def parse_kelas_parts(nama):
     return norm, tingkat, jurusan
 
 
+def _extract_trailing_number(nama):
+    text = nama or ""
+    idx = len(text)
+    while idx > 0 and text[idx - 1].isdigit():
+        idx -= 1
+    return int(text[idx:]) if idx < len(text) else 0
+
+
 def _sort_key_kelas(item):
     # Urutkan jurusan default lebih dulu, lalu alfabetis, lalu tingkat X -> XI -> XII, lalu natural nama
     default_order = {"PPLG": 0, "AKL": 1, "MPLB": 2, "BR": 3}
     jur_rank = default_order.get(item.jurusan, 99)
     tingkat_rank = TINGKAT_ORDER.get(item.tingkat, 9)
     # Ekstrak angka akhir jika ada agar "2" sebelum "10"
-    m = re.search(r"(\d+)$", item.nama or "")
-    num = int(m.group(1)) if m else 0
+    num = _extract_trailing_number(item.nama)
     return (jur_rank, item.jurusan or "", tingkat_rank, num, item.nama or "")
 
 

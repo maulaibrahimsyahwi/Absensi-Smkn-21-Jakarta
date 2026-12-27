@@ -94,7 +94,7 @@ export default function HalamanLibur() {
       if (data && data.success) {
         setStatusData(data);
         if (refreshTodayStatus) {
-          refreshTodayStatus();
+          void refreshTodayStatus();
         }
 
         if (role === "admin") {

@@ -62,17 +62,17 @@ export default function Login() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get("deleted") === "1") {
-      logout();
+      void logout();
       setErrorMessage(
         "Akun Anda telah dinonaktifkan atau dihapus oleh Administrator. Sesi login telah dihentikan.",
       );
     } else if (params.get("expired") === "1") {
-      logout();
+      void logout();
       setErrorMessage(
         "Sesi login Anda telah berakhir demi keamanan. Silakan masuk kembali.",
       );
     } else if (params.get("conflict") === "1") {
-      logout();
+      void logout();
       setErrorMessage(
         "Akun Anda masuk di perangkat lain, sesi di perangkat ini diakhiri. Silakan masuk kembali.",
       );

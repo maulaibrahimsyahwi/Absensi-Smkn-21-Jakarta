@@ -333,10 +333,7 @@ export default function ModalHousekeepingStorage({
           </p>
         </div>
 
-        <label
-          htmlFor="hk-vacuum"
-          className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5"
-        >
+        <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
           <input
             id="hk-vacuum"
             type="checkbox"
@@ -347,16 +344,17 @@ export default function ModalHousekeepingStorage({
             }}
             className="mt-0.5 h-4 w-4 cursor-pointer rounded text-blue-600"
           />
-          <span className="text-sm">
-            <span className="block font-semibold text-slate-900">
-              Optimasi basis data setelah pembersihan
-            </span>
-            <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">
+          <label
+            htmlFor="hk-vacuum"
+            className="cursor-pointer text-sm font-semibold text-slate-900"
+          >
+            Optimasi basis data setelah pembersihan
+            <span className="mt-0.5 block text-xs font-normal leading-relaxed text-slate-500">
               Merapikan ruang yang terpakai dan menyegarkan statistik query.
               Aman dijalankan, tetapi sebaiknya di luar jam presensi pagi.
             </span>
-          </span>
-        </label>
+          </label>
+        </div>
 
         {confirming && (
           <div

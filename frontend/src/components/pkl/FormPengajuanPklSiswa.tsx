@@ -675,10 +675,14 @@ export default function FormPengajuanPklSiswa({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label
+                      htmlFor="pkl-siswa-kota"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
                       Kota / Wilayah
                     </label>
                     <input
+                      id="pkl-siswa-kota"
                       type="text"
                       maxLength={80}
                       value={kota}
@@ -690,13 +694,17 @@ export default function FormPengajuanPklSiswa({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="pkl-siswa-alamat"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
                     Alamat Perusahaan{" "}
                     <span className="text-slate-400 font-normal">
                       (Opsional)
                     </span>
                   </label>
                   <input
+                    id="pkl-siswa-alamat"
                     type="text"
                     maxLength={250}
                     value={alamat}
@@ -711,11 +719,15 @@ export default function FormPengajuanPklSiswa({
             {/* Pembimbing & Catatan */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label
+                  htmlFor="pkl-siswa-pembimbing-sekolah"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
                   Guru Pembimbing Sekolah{" "}
                   <span className="text-slate-400 font-normal">(Opsional)</span>
                 </label>
                 <input
+                  id="pkl-siswa-pembimbing-sekolah"
                   type="text"
                   maxLength={120}
                   value={pembimbingSekolah}
@@ -725,11 +737,15 @@ export default function FormPengajuanPklSiswa({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label
+                  htmlFor="pkl-siswa-pembimbing-dudi"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
                   Pembimbing DUDI / Mentor{" "}
                   <span className="text-slate-400 font-normal">(Opsional)</span>
                 </label>
                 <input
+                  id="pkl-siswa-pembimbing-dudi"
                   type="text"
                   maxLength={120}
                   value={pembimbingDudi}
@@ -750,18 +766,18 @@ export default function FormPengajuanPklSiswa({
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <p className="block text-xs font-semibold text-slate-600 mb-1">
                     Tanggal Mulai
-                  </label>
+                  </p>
                   <CustomDatePicker
                     value={tanggalMulai}
                     onChange={setTanggalMulai}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <p className="block text-xs font-semibold text-slate-600 mb-1">
                     Tanggal Selesai
-                  </label>
+                  </p>
                   <CustomDatePicker
                     value={tanggalSelesai}
                     onChange={setTanggalSelesai}
@@ -773,12 +789,12 @@ export default function FormPengajuanPklSiswa({
 
             {/* Unggah Surat Penerimaan PKL (Opsional, Drag & Drop, Maks 3 MB) */}
             <div className="space-y-2">
-              <label className="block text-xs font-bold text-slate-900">
+              <p className="block text-xs font-bold text-slate-900">
                 3. Surat Penerimaan / Bukti PKL{" "}
                 <span className="text-slate-400 font-normal">
                   (Opsional · JPG/PNG/PDF maks. 3 MB)
                 </span>
-              </label>
+              </p>
 
               <input
                 ref={fileInputRef}
@@ -819,7 +835,8 @@ export default function FormPengajuanPklSiswa({
                   </button>
                 </div>
               ) : (
-                <div
+                <button
+                  type="button"
                   onDragOver={(e) => {
                     e.preventDefault();
                     setIsDragging(true);
@@ -831,7 +848,7 @@ export default function FormPengajuanPklSiswa({
                     handleFilePicked(e.dataTransfer.files?.[0]);
                   }}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`rounded-xl border-2 border-dashed p-4 text-center transition cursor-pointer ${
+                  className={`w-full rounded-xl border-2 border-dashed p-4 text-center transition cursor-pointer ${
                     isDragging
                       ? "border-blue-500 bg-blue-50"
                       : "border-slate-200 hover:border-blue-400 bg-slate-50/50 hover:bg-blue-50/30"
@@ -844,7 +861,7 @@ export default function FormPengajuanPklSiswa({
                   <p className="text-[11px] text-slate-400 mt-0.5">
                     Foto surat balasan / PDF penerimaan PKL (maks. 3 MB)
                   </p>
-                </div>
+                </button>
               )}
             </div>
 

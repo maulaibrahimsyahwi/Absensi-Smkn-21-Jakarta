@@ -1108,7 +1108,7 @@ export default function PerpusFaceScannerView({
                   muted
                   playsInline
                   disablePictureInPicture
-                  aria-hidden="true"
+                  tabIndex={-1}
                   className="mx-auto h-36 sm:h-44 w-auto object-contain select-none pointer-events-none"
                 />
               </div>

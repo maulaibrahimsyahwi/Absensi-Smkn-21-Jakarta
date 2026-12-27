@@ -236,7 +236,7 @@ export default function BukuPelanggaranTab({
             ? `Tahun ${selectedTahun}`
             : "Semua Periode";
 
-      exportPelanggaranDirect({
+      await exportPelanggaranDirect({
         format,
         subTab: activeSubTab,
         records,

@@ -88,7 +88,7 @@ export function usePklSiswa() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve().then(() => {
+    void Promise.resolve().then(() => {
       if (!cancelled) {
         void fetchPklStatus(false);
       }
@@ -168,7 +168,7 @@ export function usePklSiswa() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve().then(() => {
+    void Promise.resolve().then(() => {
       if (!cancelled) {
         void refreshLocation();
       }

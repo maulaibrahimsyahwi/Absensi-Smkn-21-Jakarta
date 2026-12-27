@@ -52,7 +52,7 @@ export default function Sheet({
       const bodyEl = document.body;
       const scrollbarGap = Math.max(0, window.innerWidth - htmlEl.clientWidth);
       const computedPadRight =
-        parseFloat(window.getComputedStyle(bodyEl).paddingRight) || 0;
+        Number.parseFloat(window.getComputedStyle(bodyEl).paddingRight) || 0;
 
       savedHtmlOverflow = htmlEl.style.overflow;
       savedBodyOverflow = bodyEl.style.overflow;

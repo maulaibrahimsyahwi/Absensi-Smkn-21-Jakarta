@@ -41,7 +41,7 @@ export default function TabNotifikasiPush(): React.JSX.Element {
   };
 
   useEffect(() => {
-    refresh();
+    void refresh();
   }, []);
 
   const handleToggle = async () => {
