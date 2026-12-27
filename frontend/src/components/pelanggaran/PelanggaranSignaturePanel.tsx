@@ -31,7 +31,10 @@ export default function PelanggaranSignaturePanel({
       {/* Keterangan Tambahan */}
       <div>
         <div className="mb-1.5 flex h-5 items-center justify-between gap-2">
-          <label className="text-xs font-bold text-[#172554]">
+          <label
+            htmlFor="pelanggaran-keterangan-tambahan"
+            className="text-xs font-bold text-[#172554]"
+          >
             Keterangan Tambahan{" "}
             <span className="text-slate-400 font-medium">(Opsional)</span>
           </label>
@@ -48,6 +51,7 @@ export default function PelanggaranSignaturePanel({
           </span>
         </div>
         <textarea
+          id="pelanggaran-keterangan-tambahan"
           value={keterangan}
           maxLength={250}
           onChange={(e) => onKeteranganChange(e.target.value)}
@@ -64,7 +68,7 @@ export default function PelanggaranSignaturePanel({
       {/* Tanda Tangan Pengesahan */}
       <div className="space-y-1.5">
         <div className="flex h-5 items-center justify-between gap-2">
-          <label className="text-xs font-bold text-[#172554]">
+          <p className="text-xs font-bold text-[#172554]">
             {kategoriForm === "Prestasi"
               ? "Tanda Tangan Konfirmasi"
               : "Tanda Tangan Pengakuan"}{" "}
@@ -77,7 +81,7 @@ export default function PelanggaranSignaturePanel({
             >
               *
             </span>
-          </label>
+          </p>
           {!useSavedSig && savedSignature && (
             <button
               type="button"

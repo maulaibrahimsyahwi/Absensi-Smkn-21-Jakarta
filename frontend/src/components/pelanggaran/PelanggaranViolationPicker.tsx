@@ -52,7 +52,6 @@ export default function PelanggaranViolationPicker({
           value={violationSearch}
           onChange={(e) => onViolationSearchChange(e.target.value)}
           className="w-full text-xs sm:text-sm pl-10 pr-9 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-medium"
-          autoFocus
         />
         {violationSearch && (
           <button
@@ -111,7 +110,7 @@ export default function PelanggaranViolationPicker({
   return (
     <div className="relative">
       <div className="mb-1.5 flex h-5 items-center">
-        <label className="text-xs font-bold text-[#172554]">
+        <p className="text-xs font-bold text-[#172554]">
           {kategoriForm === "Prestasi"
             ? "Bentuk Prestasi / Penghargaan"
             : "Jenis Pelanggaran"}{" "}
@@ -122,7 +121,7 @@ export default function PelanggaranViolationPicker({
           >
             *
           </span>
-        </label>
+        </p>
       </div>
 
       <button

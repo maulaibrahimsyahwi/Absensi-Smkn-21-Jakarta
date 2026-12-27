@@ -140,10 +140,10 @@ export default function CatatPelanggaran(): React.JSX.Element {
                     {isSiswa ? (
                       <div>
                         <div className="mb-1.5 flex h-5 items-center justify-between gap-2">
-                          <label className="text-xs font-bold text-[#172554]">
+                          <p className="text-xs font-bold text-[#172554]">
                             Identitas Siswa{" "}
                             <span className="text-rose-500">*</span>
-                          </label>
+                          </p>
                           <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF5FF] px-2 py-0.5 text-[10px] font-bold text-[#2563EB]">
                             <Lock className="w-2.5 h-2.5" />
                           </span>
@@ -173,9 +173,9 @@ export default function CatatPelanggaran(): React.JSX.Element {
 
                   <div className="sm:col-span-5 min-w-0">
                     <div className="mb-1.5 flex h-5 items-center justify-between gap-2">
-                      <label className="text-xs font-bold text-[#172554]">
+                      <p className="text-xs font-bold text-[#172554]">
                         Kelas Siswa <span className="text-rose-500">*</span>
-                      </label>
+                      </p>
                     </div>
                     <div
                       aria-live="polite"
@@ -205,10 +205,10 @@ export default function CatatPelanggaran(): React.JSX.Element {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
                   <div className="min-w-0">
                     <div className="mb-1.5 flex h-5 items-center">
-                      <label className="text-xs font-bold text-[#172554]">
+                      <p className="text-xs font-bold text-[#172554]">
                         Tanggal Kejadian{" "}
                         <span className="text-rose-500">*</span>
-                      </label>
+                      </p>
                     </div>
                     <CustomDatePicker
                       value={tanggal}
@@ -223,10 +223,10 @@ export default function CatatPelanggaran(): React.JSX.Element {
 
                   <div className="min-w-0">
                     <div className="mb-1.5 flex h-5 items-center justify-between gap-2">
-                      <label className="text-xs font-bold text-[#172554]">
+                      <p className="text-xs font-bold text-[#172554]">
                         Jam Kejadian (WIB){" "}
                         <span className="text-rose-500">*</span>
-                      </label>
+                      </p>
                       <button
                         type="button"
                         onClick={handleSetWaktuSekarang}
@@ -271,7 +271,10 @@ export default function CatatPelanggaran(): React.JSX.Element {
                 {/* Baris 5: Guru / Tendik Penegur */}
                 <div>
                   <div className="mb-1.5 flex h-5 items-center">
-                    <label className="text-xs font-bold text-[#172554]">
+                    <label
+                      htmlFor="pelanggaran-penanggung-jawab"
+                      className="text-xs font-bold text-[#172554]"
+                    >
                       {kategoriForm === "Prestasi"
                         ? "Guru Pembina / Penilai"
                         : "Guru / Tendik Penegur"}{" "}
@@ -288,6 +291,7 @@ export default function CatatPelanggaran(): React.JSX.Element {
                   </div>
 
                   <input
+                    id="pelanggaran-penanggung-jawab"
                     type="text"
                     maxLength={100}
                     placeholder={

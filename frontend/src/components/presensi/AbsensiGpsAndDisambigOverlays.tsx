@@ -260,7 +260,6 @@ export function AbsensiDisambiguationOverlay({
             inputMode="numeric"
             pattern="[0-9]*"
             autoComplete="off"
-            autoFocus
             maxLength={8}
             value={secondFactor}
             onChange={(e) =>

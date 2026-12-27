@@ -5,10 +5,12 @@ mereset PostgreSQL ID sequences, dan memvalidasi jumlah data.
 """
 
 import os
+import re
 import sys
 import json
 import sqlite3
 from datetime import datetime, date, time
+from urllib.parse import urlparse, parse_qsl
 
 # Tambahkan direktori backend ke sys.path
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -52,32 +54,72 @@ TABLE_MODELS = [
 ]
 
 
-def normalize_postgres_url(url: str) -> str:
-    url = url.strip()
-    if url.startswith("postgres://"):
-        url = url.replace("postgres://", "postgresql://", 1)
-    return url
+_ALLOWED_SSLMODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
+_SAFE_HOST_RE = re.compile(r'^[A-Za-z0-9.-]+$')
+_SAFE_DBNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,63}$')
 
 
-def ensure_postgres_database(pg_url: str):
+def build_safe_postgres_url(raw_url: str, override_database: str = None) -> sa.URL:
+    """
+    Memvalidasi URL koneksi PostgreSQL dan membangun objek sqlalchemy.engine.URL yang aman
+    untuk mencegah Connection String Injection melalui argumen CLI.
+    """
+    if not raw_url or not isinstance(raw_url, str):
+        raise ValueError("URL PostgreSQL tidak boleh kosong.")
+    cleaned = raw_url.strip()
+    if cleaned.startswith("postgres://"):
+        cleaned = cleaned.replace("postgres://", "postgresql://", 1)
+
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in ("postgresql", "postgresql+psycopg2", "postgresql+pg8000"):
+        raise ValueError("Skema URL tidak valid: wajib diawali 'postgresql://' atau 'postgres://'.")
+
+    hostname = parsed.hostname
+    if not hostname or not _SAFE_HOST_RE.fullmatch(hostname):
+        raise ValueError("Hostname PostgreSQL tidak valid.")
+
+    port = parsed.port or 5432
+    if not (1 <= int(port) <= 65535):
+        raise ValueError("Nomor port PostgreSQL tidak valid.")
+
+    dbname = override_database if override_database is not None else parsed.path.lstrip('/')
+    if not dbname or not _SAFE_DBNAME_RE.fullmatch(dbname):
+        raise ValueError("Nama database PostgreSQL tidak valid (hanya huruf, angka, '-', '_').")
+
+    safe_query = {}
+    for k, v in parse_qsl(parsed.query, keep_blank_values=False):
+        if k == 'sslmode' and v in _ALLOWED_SSLMODES:
+            safe_query['sslmode'] = v
+
+    return sa.URL.create(
+        drivername=parsed.scheme,
+        username=parsed.username,
+        password=parsed.password,
+        host=hostname,
+        port=int(port),
+        database=dbname,
+        query=safe_query,
+    )
+
+
+def ensure_postgres_database(pg_url: sa.URL):
     """
     Memastikan database target di PostgreSQL sudah dibuat.
     Jika belum ada, coba buatkan secara otomatis via koneksi 'postgres'.
     """
-    from urllib.parse import urlparse, urlunparse
-    parsed = urlparse(pg_url)
-    target_dbname = parsed.path.lstrip('/')
-    
+    target_dbname = pg_url.database
     if not target_dbname or target_dbname == 'postgres':
         return  # Menggunakan default db 'postgres'
+    if not _SAFE_DBNAME_RE.fullmatch(target_dbname):
+        raise ValueError(f"Nama database '{target_dbname}' tidak valid.")
 
     # Buat connection url sementara ke database 'postgres' default
-    maintenance_url = urlunparse(parsed._replace(path='/postgres'))
+    maintenance_url = pg_url.set(database='postgres')
     try:
         temp_engine = sa.create_engine(maintenance_url, isolation_level="AUTOCOMMIT")
         with temp_engine.connect() as conn:
             exists = conn.execute(
-                sa.text(f"SELECT 1 FROM pg_database WHERE datname = :dbname"),
+                sa.text("SELECT 1 FROM pg_database WHERE datname = :dbname"),
                 {"dbname": target_dbname}
             ).fetchone()
             if not exists:
@@ -90,12 +132,13 @@ def ensure_postgres_database(pg_url: str):
 
 
 def migrate_data(target_pg_url: str):
-    target_pg_url = normalize_postgres_url(target_pg_url)
+    safe_pg_url = build_safe_postgres_url(target_pg_url)
+    safe_pg_url_str = safe_pg_url.render_as_string(hide_password=False)
     print("=================================================================")
     print("       MIGRASI PENUH BASIS DATA SMKN 21: SQLITE -> POSTGRESQL    ")
     print("=================================================================")
     print(f"[SOURCE] SQLite Path : {DATABASE_PATH}")
-    print(f"[TARGET] PostgreSQL  : {target_pg_url.split('@')[-1] if '@' in target_pg_url else target_pg_url}")
+    print(f"[TARGET] PostgreSQL  : {safe_pg_url.render_as_string(hide_password=True)}")
     print("-----------------------------------------------------------------")
 
     if not os.path.exists(DATABASE_PATH):
@@ -103,10 +146,10 @@ def migrate_data(target_pg_url: str):
         return False
 
     # 1. Pastikan database target tersedia
-    ensure_postgres_database(target_pg_url)
+    ensure_postgres_database(safe_pg_url)
 
     # 2. Inisialisasi Engine & Koneksi PostgreSQL
-    pg_engine = sa.create_engine(target_pg_url, pool_pre_ping=True)
+    pg_engine = sa.create_engine(safe_pg_url, pool_pre_ping=True)
     
     # 3. Buat skema tabel di PostgreSQL
     print("[POSTGRES] Membersihkan & membuat ulang seluruh tabel di PostgreSQL...")
@@ -217,13 +260,13 @@ def migrate_data(target_pg_url: str):
         new_lines = []
         for line in env_lines:
             if line.strip().startswith('DATABASE_URL='):
-                new_lines.append(f'DATABASE_URL={target_pg_url}\n')
+                new_lines.append(f'DATABASE_URL={safe_pg_url_str}\n')
                 has_db_url = True
             else:
                 new_lines.append(line)
 
         if not has_db_url:
-            new_lines.append(f'\n# PostgreSQL Connection URL SMKN 21\nDATABASE_URL={target_pg_url}\n')
+            new_lines.append(f'\n# PostgreSQL Connection URL SMKN 21\nDATABASE_URL={safe_pg_url_str}\n')
 
         with open(env_path, 'w', encoding='utf-8') as f:
             f.writelines(new_lines)

@@ -312,12 +312,9 @@ export default function ModalHousekeepingStorage({
         </h4>
 
         <div className="space-y-1.5">
-          <label
-            htmlFor="hk-days"
-            className="text-sm font-semibold text-slate-800"
-          >
+          <p className="text-sm font-semibold text-slate-800">
             Simpan log audit selama
-          </label>
+          </p>
           <CustomDropdown
             value={daysToKeep}
             onChange={(val) => {

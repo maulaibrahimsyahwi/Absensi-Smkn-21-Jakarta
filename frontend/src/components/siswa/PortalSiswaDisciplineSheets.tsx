@@ -67,9 +67,7 @@ export default function PortalSiswaDisciplineSheets({
                       : "bg-rose-100 text-rose-700"
                   }`}
                 >
-                  {selectedPelanggaran.kategori === "Prestasi"
-                    ? `${selectedPelanggaran.poin} Poin`
-                    : `${selectedPelanggaran.poin} Poin`}
+                  {`${selectedPelanggaran.poin} Poin`}
                 </span>
               </div>
 
@@ -170,9 +168,7 @@ export default function PortalSiswaDisciplineSheets({
                               isPrestasi ? "text-emerald-700" : "text-[#172554]"
                             }`}
                           >
-                            {isPrestasi
-                              ? `${item.poin} Poin`
-                              : `${item.poin} Poin`}
+                            {`${item.poin} Poin`}
                           </span>
                           <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
                             {isPrestasi ? "Prestasi" : kat.label}

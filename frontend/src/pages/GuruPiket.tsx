@@ -288,14 +288,14 @@ export default function GuruPiket(): React.JSX.Element {
   };
 
   useEffect(() => {
-    fetchRiwayat();
+    void fetchRiwayat();
   }, [filterTanggalMode, filterTanggalCustom, riwayatSearch]);
 
   // Sinkronisasi data realtime otomatis dengan debounce 500ms
   useDebouncedRealtime(
     ["piket", "presensi", "siswa"],
     () => {
-      fetchRiwayat();
+      void fetchRiwayat();
     },
     500,
   );
@@ -381,7 +381,7 @@ export default function GuruPiket(): React.JSX.Element {
         });
 
         // Refresh riwayat
-        fetchRiwayat();
+        void fetchRiwayat();
       }
     } catch (err: any) {
       console.error("Gagal menerbitkan surat izin:", err);
@@ -404,7 +404,7 @@ export default function GuruPiket(): React.JSX.Element {
     setDeletingLoading(true);
     try {
       await api.delete(`/piket/izin/${deletingIzin.id}`);
-      fetchRiwayat();
+      void fetchRiwayat();
       setNotification({
         type: "success",
         message: `Surat izin untuk ${deletingIzin.nama} (${deletingIzin.kelas}) berhasil dihapus dari sistem.`,
@@ -510,9 +510,9 @@ export default function GuruPiket(): React.JSX.Element {
 
               {/* STEP 2: KEPERLUAN IZIN (RADIO CARDS) */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                <p className="block text-xs font-bold text-slate-700 mb-1.5">
                   2. Jenis Keperluan <span className="text-rose-500">*</span>
-                </label>
+                </p>
                 <div className="grid grid-cols-2 gap-2.5">
                   {/* Pilihan 1: Izin Masuk */}
                   <button
@@ -581,9 +581,9 @@ export default function GuruPiket(): React.JSX.Element {
               {/* STEP 3: TANGGAL & HARI */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
+                  <p className="block text-xs font-bold text-slate-700">
                     3. Tanggal Surat <span className="text-rose-500">*</span>
-                  </label>
+                  </p>
                 </div>
                 <CustomDatePicker
                   className="w-full"
@@ -597,10 +597,10 @@ export default function GuruPiket(): React.JSX.Element {
               {/* STEP 4: JAM PELAJARAN KE- */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
+                  <p className="block text-xs font-bold text-slate-700">
                     4. Jam Pelajaran Ke-{" "}
                     <span className="text-rose-500">*</span>
-                  </label>
+                  </p>
                   <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs">
                     {jamKe}
                   </span>
@@ -609,9 +609,9 @@ export default function GuruPiket(): React.JSX.Element {
                 {/* Dual Dropdown: Dari Jam .. Sampai Jam .. */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="min-w-0">
-                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    <p className="block text-[11px] font-medium text-slate-500 mb-1">
                       Dari Jam ke-
-                    </label>
+                    </p>
                     <CustomDropdown
                       className="w-full"
                       value={jamMulai}
@@ -620,9 +620,9 @@ export default function GuruPiket(): React.JSX.Element {
                     />
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    <p className="block text-[11px] font-medium text-slate-500 mb-1">
                       Sampai Jam ke-
-                    </label>
+                    </p>
                     <CustomDropdown
                       className="w-full"
                       value={jamSelesai}
@@ -661,7 +661,10 @@ export default function GuruPiket(): React.JSX.Element {
               {/* STEP 5: ALASAN KEPERLUAN */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
+                  <label
+                    htmlFor="piket-alasan-keperluan"
+                    className="block text-xs font-bold text-slate-700"
+                  >
                     5. Alasan Keperluan <span className="text-rose-500">*</span>
                   </label>
                   <span
@@ -676,6 +679,7 @@ export default function GuruPiket(): React.JSX.Element {
                 </div>
 
                 <textarea
+                  id="piket-alasan-keperluan"
                   rows={2}
                   maxLength={80}
                   value={alasan}

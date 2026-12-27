@@ -26,7 +26,7 @@ function openDb(): Promise<IDBDatabase> {
     };
     req.onerror = () => {
       dbPromise = null;
-      reject(req.error);
+      reject(req.error ?? new Error("Gagal membuka basis data lokal IndexedDB."));
     };
   });
   return dbPromise;
@@ -43,8 +43,8 @@ function withStore<T = void>(
         const tx = db.transaction(STORE_NAME, mode);
         const req = fn(tx.objectStore(STORE_NAME)) as IDBRequest<T> | undefined;
         tx.oncomplete = () => resolve(req ? req.result : undefined);
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
+        tx.onerror = () => reject(tx.error ?? new Error("Transaksi IndexedDB gagal."));
+        tx.onabort = () => reject(tx.error ?? new Error("Transaksi IndexedDB dibatalkan."));
       }),
   );
 }

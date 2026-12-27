@@ -87,7 +87,7 @@ export default function ModalImportDapodik({
     e.preventDefault();
     setIsDragOver(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFileChange(e.dataTransfer.files[0]);
+      void handleFileChange(e.dataTransfer.files[0]);
     }
   };
 

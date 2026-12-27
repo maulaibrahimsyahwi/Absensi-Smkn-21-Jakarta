@@ -1,4 +1,5 @@
 import os
+import re
 from flask import Blueprint, jsonify, send_from_directory, request
 from utils.auth_middleware import token_required, role_required
 from utils.backup_utils import (
@@ -141,12 +142,19 @@ def download_backup(filename):
     """
     Fitur Khusus Admin: Mengunduh berkas cadangan database PostgreSQL secara aman untuk off-site storage.
     """
-    # Sanitasi nama berkas (mencegah path traversal)
-    safe_filename = os.path.basename(filename)
-    filepath = os.path.join(BACKUP_DIR, safe_filename)
+    # Sanitasi nama berkas ketat dan verifikasi batas direktori (mencegah Path Traversal & Filesystem Oracle)
+    safe_filename = os.path.basename(filename or '')
+    if (
+        not safe_filename
+        or safe_filename != filename
+        or '..' in safe_filename
+        or not re.fullmatch(r'[A-Za-z0-9._-]+\.(?:json|zip|sql|db|gz)', safe_filename, re.IGNORECASE)
+    ):
+        return jsonify({"success": False, "message": "Berkas cadangan tidak ditemukan."}), 404
 
-    allowed_exts = ('.json', '.zip', '.sql', '.db', '.gz')
-    if not os.path.exists(filepath) or not safe_filename.endswith(allowed_exts):
+    real_backup_dir = os.path.realpath(BACKUP_DIR)
+    real_filepath = os.path.realpath(os.path.join(real_backup_dir, safe_filename))
+    if os.path.commonpath([real_backup_dir, real_filepath]) != real_backup_dir or not os.path.isfile(real_filepath):
         return jsonify({"success": False, "message": "Berkas cadangan tidak ditemukan."}), 404
 
     current_u = getattr(request, 'current_user', {})
@@ -160,7 +168,7 @@ def download_backup(filename):
         keterangan=f"Mengunduh berkas cadangan database {safe_filename} untuk arsip off-site"
     )
 
-    resp = send_from_directory(BACKUP_DIR, safe_filename, as_attachment=True)
+    resp = send_from_directory(real_backup_dir, safe_filename, as_attachment=True)
     resp.headers['X-Content-Type-Options'] = 'nosniff'
     resp.headers['Cache-Control'] = 'private, no-cache, no-store, must-revalidate'
     return resp

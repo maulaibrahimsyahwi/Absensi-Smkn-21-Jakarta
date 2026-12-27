@@ -54,7 +54,7 @@ function formatWaktu(waktuStr?: string): string {
   if (!waktuStr) return "";
   try {
     const d = new Date(waktuStr.replace(" ", "T"));
-    if (isNaN(d.getTime())) return waktuStr;
+    if (Number.isNaN(d.getTime())) return waktuStr;
     const now = new Date();
     const isToday =
       d.getDate() === now.getDate() &&
@@ -268,6 +268,8 @@ function SwipeableNotificationItem({
 
       {/* Kartu depan yang bergeser */}
       <div
+        role="button"
+        tabIndex={0}
         style={{
           transform: isRemoving
             ? "translateX(100%)"
@@ -284,6 +286,12 @@ function SwipeableNotificationItem({
         onTouchCancel={handleTouchCancel}
         onClick={() => {
           if (unread) {
+            onMarkAsRead(notif.id);
+          }
+        }}
+        onKeyDown={(e) => {
+          if ((e.key === "Enter" || e.key === " ") && unread) {
+            e.preventDefault();
             onMarkAsRead(notif.id);
           }
         }}
@@ -331,9 +339,7 @@ function SwipeableNotificationItem({
                       ? "Telah disetujui"
                       : "Surat telah disetujui"
                     : isDitolak
-                      ? isPiket
-                        ? "Pengajuan ditolak"
-                        : "Pengajuan ditolak"
+                      ? "Pengajuan ditolak"
                       : "Menunggu verifikasi guru")}
               </p>
 

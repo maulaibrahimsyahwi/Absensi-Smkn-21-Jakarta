@@ -198,7 +198,7 @@ def _detect_best_face_fast(img, detector):
         return None
 
     # Kembalikan koordinat bounding box & 5 landmark (indeks 0..13) ke skala gambar asli untuk alignCrop SFace
-    if scale != 1.0:
+    if scale < 1.0:
         faces = faces.copy()
         faces[:, :14] /= scale
     return faces

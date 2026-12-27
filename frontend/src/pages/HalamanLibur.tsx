@@ -27,7 +27,7 @@ const formatTanggal = (value?: string): string => {
   const date = match
     ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
     : new Date(value);
-  if (isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleDateString("id-ID", {
     day: "numeric",
     month: "long",
@@ -84,7 +84,7 @@ export default function HalamanLibur() {
 
   useEffect(() => {
     if (showCalendarModal) {
-      fetchCalendarEvents(calendarYear);
+      void fetchCalendarEvents(calendarYear);
     }
   }, [showCalendarModal, calendarYear, fetchCalendarEvents]);
 
@@ -118,11 +118,11 @@ export default function HalamanLibur() {
   }, [navigate, role, refreshTodayStatus]);
 
   useEffect(() => {
-    fetchStatus();
+    void fetchStatus();
   }, [fetchStatus]);
 
   useRealtimeSubscription(["libur", "presensi"], () => {
-    fetchStatus();
+    void fetchStatus();
   });
 
   const holidayEvent = statusData?.holiday_event;
@@ -327,8 +327,8 @@ export default function HalamanLibur() {
                     max={pdfTotalPages}
                     value={pdfCurrentPage}
                     onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
-                      if (!isNaN(val) && val >= 1 && val <= pdfTotalPages) {
+                      const val = Number.parseInt(e.target.value, 10);
+                      if (!Number.isNaN(val) && val >= 1 && val <= pdfTotalPages) {
                         setPdfCurrentPage(val);
                       }
                     }}

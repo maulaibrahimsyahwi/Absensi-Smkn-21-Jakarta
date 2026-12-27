@@ -230,9 +230,9 @@ export default function FormTambahSiswa({
         {/* Area Kamera */}
         <div className="mb-4">
           <div className="flex items-center justify-between mb-1.5">
-            <label className="text-xs font-bold text-slate-700">
+            <p className="text-xs font-bold text-slate-700">
               Kamera Perekam Sampel
-            </label>
+            </p>
             <span className="text-[11px] text-blue-600 font-semibold">
               Foto {currentSlot + 1} dari 3
             </span>

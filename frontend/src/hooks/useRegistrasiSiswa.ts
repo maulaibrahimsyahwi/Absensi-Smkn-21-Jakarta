@@ -144,7 +144,7 @@ export function useRegistrasiSiswa() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve().then(() => {
+    void Promise.resolve().then(() => {
       if (!cancelled) {
         void fetchSiswa();
       }

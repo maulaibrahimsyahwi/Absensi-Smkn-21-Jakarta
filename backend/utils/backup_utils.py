@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import glob
 import zipfile
@@ -8,6 +9,35 @@ from config import BASE_DIR, now_wib
 
 BACKUP_DIR = os.path.join(BASE_DIR, 'backups')
 os.makedirs(BACKUP_DIR, exist_ok=True)
+
+_SAFE_BACKUP_FILENAME_RE = re.compile(r'^[A-Za-z0-9._-]+\.(?:json|zip)$', re.IGNORECASE)
+
+
+def _resolve_safe_backup_path(backup_target):
+    """
+    Validasi dan resolusi path berkas cadangan secara ketat agar selalu berada di dalam BACKUP_DIR.
+    Mencegah Path Traversal dan Filesystem Oracle dari argumen CLI maupun unggahan API.
+    """
+    if not backup_target or not isinstance(backup_target, str):
+        return None
+    raw_target = backup_target.strip()
+    if not raw_target:
+        return None
+
+    safe_name = os.path.basename(raw_target)
+    if '..' in safe_name or not _SAFE_BACKUP_FILENAME_RE.fullmatch(safe_name):
+        return None
+
+    allowed_dir = os.path.realpath(BACKUP_DIR)
+    candidate = os.path.realpath(os.path.join(allowed_dir, safe_name))
+    if os.path.commonpath([allowed_dir, candidate]) != allowed_dir:
+        return None
+
+    # Jika pemanggil memberikan path absolut, pastikan path tersebut menunjuk berkas yang sama di dalam BACKUP_DIR
+    if os.path.isabs(raw_target) and os.path.realpath(raw_target) != candidate:
+        return None
+
+    return candidate
 
 
 def _serialize_model_instance(obj):
@@ -234,15 +264,11 @@ def restore_db_from_backup(backup_target, mode='replace'):
     from utils.helpers import invalidate_face_cache
 
     try:
-        if not os.path.isabs(backup_target):
-            filepath = os.path.join(BACKUP_DIR, os.path.basename(backup_target))
-        else:
-            filepath = backup_target
-
-        if not os.path.exists(filepath):
+        filepath = _resolve_safe_backup_path(backup_target)
+        if not filepath or not os.path.isfile(filepath):
             return {
                 "success": False,
-                "message": f"Berkas cadangan '{os.path.basename(backup_target)}' tidak ditemukan."
+                "message": f"Berkas cadangan '{os.path.basename(str(backup_target or ''))}' tidak ditemukan atau tidak valid."
             }
 
         extracted_uploads = 0

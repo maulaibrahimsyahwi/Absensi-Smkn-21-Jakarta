@@ -51,7 +51,7 @@ export function isPointInPolygon(point: PointInput | null | undefined, polygon: 
       ? point.longitude
       : (point as { lng: number }).lng
   );
-  if (isNaN(lat) || isNaN(lon)) return false;
+  if (Number.isNaN(lat) || Number.isNaN(lon)) return false;
 
   let inside = false;
   const n = polygon.length;
@@ -236,30 +236,14 @@ export function resetGpsSamples(): void {
   lastGpsSample = null;
 }
 
-/**
- * Mengambil koordinat GPS perangkat saat ini melalui HTML5 Geolocation API dengan pemeriksaan Anti-Fake GPS.
- */
-export function getCurrentLocation(options: PositionOptions = {}): Promise<GpsPositionSample> {
+function acquireLocationAttempt(
+  attemptOptions: PositionOptions,
+): Promise<GpsPositionSample> {
   return new Promise((resolve, reject) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      reject(
-        new Error(
-          "Perangkat atau browser tidak mendukung fitur GPS Geolocation.",
-        ),
-      );
-      return;
-    }
-
-    const defaultOptions: PositionOptions = {
-      enableHighAccuracy: true,
-      timeout: 10000,
-      maximumAge: 0,
-      ...options,
-    };
-
     const samples: GpsPositionSample[] = [];
     let watchId: number | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let acquireTimer: ReturnType<typeof setTimeout> | null = null;
+    let burstTimer: ReturnType<typeof setTimeout> | null = null;
     let settled = false;
 
     const cleanup = () => {
@@ -271,9 +255,13 @@ export function getCurrentLocation(options: PositionOptions = {}): Promise<GpsPo
         }
         watchId = null;
       }
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
+      if (acquireTimer !== null) {
+        clearTimeout(acquireTimer);
+        acquireTimer = null;
+      }
+      if (burstTimer !== null) {
+        clearTimeout(burstTimer);
+        burstTimer = null;
       }
     };
 
@@ -283,7 +271,11 @@ export function getCurrentLocation(options: PositionOptions = {}): Promise<GpsPo
       cleanup();
 
       if (samples.length === 0) {
-        reject(new Error("Gagal membaca titik lokasi perangkat. Sinyal GPS tidak tersedia."));
+        const timeoutErr = new Error(
+          "Waktu pencarian sinyal lokasi habis. Pastikan layanan lokasi perangkat aktif.",
+        ) as Error & { code?: number };
+        timeoutErr.code = 3; // TIMEOUT
+        reject(timeoutErr);
         return;
       }
 
@@ -308,7 +300,8 @@ export function getCurrentLocation(options: PositionOptions = {}): Promise<GpsPo
         ) {
           mockCheck = {
             isMock: true,
-            reason: "Sinyal sensor GPS membeku secara sintetis (Zero-Drift Mock Location).",
+            reason:
+              "Sinyal sensor GPS membeku secara sintetis (Zero-Drift Mock Location).",
           };
         }
       }
@@ -353,9 +346,23 @@ export function getCurrentLocation(options: PositionOptions = {}): Promise<GpsPo
 
           samples.push(rawPos);
 
+          // Mulai jendela burst sampling 1.2 detik HANYA setelah sampel pertama berhasil diterima
+          if (samples.length === 1) {
+            if (acquireTimer !== null) {
+              clearTimeout(acquireTimer);
+              acquireTimer = null;
+            }
+            burstTimer = setTimeout(() => {
+              finish();
+            }, 1200);
+          }
+
           // Cek instan jika akurasi jelas sintetis/invalid
           if (rawPos.accuracy !== undefined && rawPos.accuracy !== null) {
-            if (rawPos.accuracy <= 0 || (rawPos.accuracy > 0 && rawPos.accuracy < 0.5)) {
+            if (
+              rawPos.accuracy <= 0 ||
+              (rawPos.accuracy > 0 && rawPos.accuracy < 0.5)
+            ) {
               finish();
               return;
             }
@@ -377,21 +384,70 @@ export function getCurrentLocation(options: PositionOptions = {}): Promise<GpsPo
             } else if (error.code === error.TIMEOUT) {
               msg = "Waktu pencarian sinyal lokasi habis";
             }
-            reject(new Error(msg));
+            const wrappedErr = new Error(msg) as Error & { code?: number };
+            wrappedErr.code = error.code;
+            reject(wrappedErr);
           } else {
             finish();
           }
         },
-        defaultOptions,
+        attemptOptions,
       );
 
-      // Kumpulkan sampel dalam jeda 1.2 detik (burst sampling)
-      timer = setTimeout(() => {
+      // Tunggu sampel pertama sesuai batas timeout (default 10 detik), bukan 1.2 detik
+      const initialWaitMs = Math.max(3000, attemptOptions.timeout ?? 10000);
+      acquireTimer = setTimeout(() => {
         finish();
-      }, 1200);
+      }, initialWaitMs);
     } catch (e: unknown) {
       cleanup();
-      reject(e instanceof Error ? e : new Error("Gagal mengaktifkan sensor lokasi."));
+      reject(
+        e instanceof Error
+          ? e
+          : new Error("Gagal mengaktifkan sensor lokasi."),
+      );
     }
   });
+}
+
+/**
+ * Mengambil koordinat GPS perangkat saat ini melalui HTML5 Geolocation API dengan pemeriksaan Anti-Fake GPS.
+ */
+export async function getCurrentLocation(
+  options: PositionOptions = {},
+): Promise<GpsPositionSample> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) {
+    throw new Error(
+      "Perangkat atau browser tidak mendukung fitur GPS Geolocation.",
+    );
+  }
+
+  const defaultOptions: PositionOptions = {
+    enableHighAccuracy: true,
+    timeout: 10000,
+    maximumAge: 0,
+    ...options,
+  };
+
+  try {
+    return await acquireLocationAttempt(defaultOptions);
+  } catch (firstErr: unknown) {
+    const errCode = (firstErr as { code?: number } | null)?.code;
+    // Fallback ke lokasi jaringan (Wi-Fi/seluler) bila high-accuracy gagal karena sinyal/timeout.
+    // Jangan fallback bila izin ditolak (PERMISSION_DENIED = 1) atau terdeteksi Fake GPS (tanpa code).
+    const canFallbackToNetwork =
+      defaultOptions.enableHighAccuracy !== false &&
+      (errCode === 2 || errCode === 3);
+
+    if (!canFallbackToNetwork) {
+      throw firstErr;
+    }
+
+    return await acquireLocationAttempt({
+      ...defaultOptions,
+      enableHighAccuracy: false,
+      timeout: Math.min(defaultOptions.timeout ?? 10000, 8000),
+      maximumAge: 15000,
+    });
+  }
 }

@@ -1,10 +1,11 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { FileText, CheckCircle2 } from "lucide-react";
+import { FileText } from "lucide-react";
 import { GradCapBadgeIcon } from "../ui/ThemeIcons";
 import ModalPreviewSuratEdaran from "../libur/ModalPreviewSuratEdaran";
 import holidayAbsensiImg from "../../assets/holiday absensi.webp";
 import belumWaktunyaImg from "../../assets/belum-waktunya.webp";
+import presensiTercatatImg from "../../assets/Teacher Announcement with Calendar Alerts.png";
 import {
   ABSENSI_UI_CLASSES,
   type AttendanceTodayResponse,
@@ -113,9 +114,10 @@ export function AbsensiAlumniGate({
             Akses Presensi Tidak Tersedia
           </h2>
           <p className="text-sm leading-relaxed text-slate-600">
-            Halo, <strong className="font-bold text-[#172554]">{userNama}</strong>
-            . Akun Anda telah berstatus Alumni SMKN 21 Jakarta sehingga tidak
-            lagi memiliki kewajiban presensi harian.
+            Halo,{" "}
+            <strong className="font-bold text-[#172554]">{userNama}</strong>.
+            Akun Anda telah berstatus Alumni SMKN 21 Jakarta sehingga tidak lagi
+            memiliki kewajiban presensi harian.
           </p>
         </div>
         <Link to="/portal-siswa" className={btnPrimary}>
@@ -150,16 +152,13 @@ export function AbsensiAlreadyAttendedOverlay({
     <div className={`${panelCls} z-50`}>
       <div className={cardCls}>
         <div className="text-center space-y-2.5">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-200/80 bg-emerald-50 text-emerald-600">
-            <CheckCircle2 className="h-7 w-7" />
+          <div className="flex justify-center">
+            <img
+              src={presensiTercatatImg}
+              alt="Ilustrasi Presensi Berhasil Tercatat"
+              className="mx-auto h-36 sm:h-44 w-auto object-contain select-none pointer-events-none"
+            />
           </div>
-
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-0.5 text-xs font-semibold text-emerald-700">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            {isSpecialSchoolDay
-              ? "Masuk Khusus · Presensi Tercatat"
-              : "Sudah Presensi Hari Ini"}
-          </span>
 
           <h2 className="text-xl font-bold tracking-tight text-slate-900">
             Presensi Berhasil Tercatat

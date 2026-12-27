@@ -1,11 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowUpRight,
-  ChevronRight,
-  ChevronDown,
-  Info,
-} from "lucide-react";
+import { ArrowUpRight, ChevronRight, ChevronDown, Info } from "lucide-react";
 import {
   BarChartDuotoneIcon,
   LiveFeedDuotoneIcon,
@@ -139,7 +134,6 @@ export default function AdminDashboardTables({
             className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#EEF5FF] hover:bg-[#DCEAFE] text-xs font-bold text-[#2563EB] transition-colors cursor-pointer"
           >
             <span>Semester {semesterLabel}</span>
-            <ChevronDown className="w-3.5 h-3.5" />
           </button>
         </div>
 

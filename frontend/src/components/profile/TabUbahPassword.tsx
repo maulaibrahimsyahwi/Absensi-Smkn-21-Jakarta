@@ -98,11 +98,15 @@ export default function TabUbahPassword({
 
       {/* Sandi Lama */}
       <div>
-        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+        <label
+          htmlFor="profile-old-password"
+          className="block text-xs font-bold text-slate-700 mb-1.5"
+        >
           Kata Sandi Saat Ini
         </label>
         <div className="relative">
           <input
+            id="profile-old-password"
             type={showOldPass ? "text" : "password"}
             value={oldPassword}
             onChange={(e) => setOldPassword(e.target.value)}
@@ -125,11 +129,15 @@ export default function TabUbahPassword({
 
       {/* Sandi Baru */}
       <div>
-        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+        <label
+          htmlFor="profile-new-password"
+          className="block text-xs font-bold text-slate-700 mb-1.5"
+        >
           Kata Sandi Baru (Min. {PASSWORD_MIN} Karakter)
         </label>
         <div className="relative">
           <input
+            id="profile-new-password"
             type={showNewPass ? "text" : "password"}
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
@@ -171,11 +179,15 @@ export default function TabUbahPassword({
 
       {/* Konfirmasi Sandi Baru */}
       <div>
-        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+        <label
+          htmlFor="profile-confirm-password"
+          className="block text-xs font-bold text-slate-700 mb-1.5"
+        >
           Konfirmasi Kata Sandi Baru
         </label>
         <div className="relative">
           <input
+            id="profile-confirm-password"
             type={showConfirmPass ? "text" : "password"}
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}

@@ -34,7 +34,7 @@ export default function KelasPicker({
     const known = new Set<string>(daftarKelas);
     const extra = Array.from(
       new Set(siswaList.map((s) => s.kelas).filter((k) => k && !known.has(k))),
-    ).sort();
+    ).sort((a, b) => a.localeCompare(b, "id", { numeric: true }));
     const out: DropdownGroup[] = [...(groups || kelasGroupsDropdown)];
     if (extra.length) {
       out.push({
@@ -70,7 +70,6 @@ export default function KelasPicker({
         <>
           <input
             value={value}
-            autoFocus
             disabled={disabled}
             aria-invalid={invalid || undefined}
             placeholder="Contoh: X PPLG 3"

@@ -101,9 +101,9 @@ const parseDateYMD = (ymdStr: string) => {
   const parts = ymdStr.split("-");
   if (parts.length !== 3) return null;
   return {
-    year: parseInt(parts[0], 10),
-    month: parseInt(parts[1], 10) - 1,
-    day: parseInt(parts[2], 10),
+    year: Number.parseInt(parts[0], 10),
+    month: Number.parseInt(parts[1], 10) - 1,
+    day: Number.parseInt(parts[2], 10),
   };
 };
 
@@ -289,12 +289,12 @@ export function HolidayCalendarView({
   };
 
   // Year navigation
-  const parsedPropYear = parseInt(selectedYear, 10) || today.getFullYear();
+  const parsedPropYear = Number.parseInt(selectedYear, 10) || today.getFullYear();
   const [currentYear, setCurrentYear] = useState<number>(parsedPropYear);
 
   useEffect(() => {
-    const y = parseInt(selectedYear, 10);
-    if (!isNaN(y) && y !== currentYear) {
+    const y = Number.parseInt(selectedYear, 10);
+    if (!Number.isNaN(y) && y !== currentYear) {
       setCurrentYear(y);
     }
   }, [selectedYear]);

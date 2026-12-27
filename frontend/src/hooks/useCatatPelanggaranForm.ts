@@ -209,7 +209,7 @@ export function useCatatPelanggaranForm() {
       kelas,
       tanggal_waktu: formattedTanggalWaktu,
       jenis_pelanggaran: jenisPelanggaran,
-      poin: parseInt(poin, 10),
+      poin: Number.parseInt(poin, 10),
       nama_penanggung_jawab: namaPenanggungJawab.trim(),
       tanda_tangan_siswa: signatureBase64,
       keterangan: keterangan.trim(),

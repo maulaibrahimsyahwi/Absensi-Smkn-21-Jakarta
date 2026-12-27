@@ -12,9 +12,12 @@ Cara Penggunaan:
 """
 
 import os
+import re
 import sys
 from datetime import datetime
+from urllib.parse import urlparse, parse_qsl
 from sqlalchemy import create_engine, MetaData, Table, select, func
+from sqlalchemy.engine import URL
 
 # Tambahkan direktori root backend ke sys.path
 backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -24,17 +27,63 @@ if backend_dir not in sys.path:
 from models import db
 from app import app
 
+_ALLOWED_SSLMODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
+_SAFE_HOST_RE = re.compile(r'^[A-Za-z0-9.-]+$')
+_SAFE_DBNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,63}$')
+
+
+def build_safe_postgres_url(raw_url: str) -> URL:
+    """Validasi URL PostgreSQL dan susun objek sqlalchemy.engine.URL yang aman."""
+    if not raw_url or not isinstance(raw_url, str):
+        raise ValueError("URL PostgreSQL tidak boleh kosong.")
+    cleaned = raw_url.strip()
+    if cleaned.startswith("postgres://"):
+        cleaned = cleaned.replace("postgres://", "postgresql://", 1)
+
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in ("postgresql", "postgresql+psycopg2", "postgresql+pg8000"):
+        raise ValueError("Skema URL tidak valid: wajib diawali 'postgresql://' atau 'postgres://'.")
+
+    hostname = parsed.hostname
+    if not hostname or not _SAFE_HOST_RE.fullmatch(hostname):
+        raise ValueError("Hostname PostgreSQL tidak valid.")
+
+    port = parsed.port or 5432
+    if not (1 <= int(port) <= 65535):
+        raise ValueError("Nomor port PostgreSQL tidak valid.")
+
+    dbname = parsed.path.lstrip('/')
+    if not dbname or not _SAFE_DBNAME_RE.fullmatch(dbname):
+        raise ValueError("Nama database PostgreSQL tidak valid.")
+
+    safe_query = {}
+    for k, v in parse_qsl(parsed.query, keep_blank_values=False):
+        if k == 'sslmode' and v in _ALLOWED_SSLMODES:
+            safe_query['sslmode'] = v
+
+    return URL.create(
+        drivername=parsed.scheme,
+        username=parsed.username,
+        password=parsed.password,
+        host=hostname,
+        port=int(port),
+        database=dbname,
+        query=safe_query,
+    )
+
+
 def run_migration(target_db_url):
+    safe_target_url = build_safe_postgres_url(target_db_url)
     print("=" * 65)
     print("MIGRASI DATA: SQLITE -> POSTGRESQL (SMKN 21 JAKARTA)")
     print("=" * 65)
-    print(f"Target DB: {target_db_url}")
+    print(f"Target DB: {safe_target_url.render_as_string(hide_password=True)}")
 
     with app.app_context():
         sqlite_engine = db.engine
         print(f"Source DB: {sqlite_engine.url}")
 
-        target_engine = create_engine(target_db_url)
+        target_engine = create_engine(safe_target_url)
 
         # 1. Buat seluruh tabel di database PostgreSQL target sesuai model SQLAlchemy
         print("\n[1/3] Membuat struktur tabel pada PostgreSQL...")
@@ -122,7 +171,7 @@ def run_migration(target_db_url):
         print(f"MIGRASI SUKSES! Total {total_rows_migrated} data baris berhasil dipindahkan.")
         print("Untuk mengaktifkan PostgreSQL di aplikasi:")
         print("Atur environment variable di .env backend:")
-        print(f"DATABASE_URL={target_db_url}")
+        print(f"DATABASE_URL={safe_target_url.render_as_string(hide_password=True)}")
         print("=" * 65)
         return True
 

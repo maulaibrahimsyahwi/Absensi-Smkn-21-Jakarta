@@ -400,7 +400,10 @@ export default function TabPersetujuanPkl({
         <SheetBody className="space-y-3">
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
-              <label className="block text-xs font-bold text-slate-700">
+              <label
+                htmlFor="pkl-reject-reason"
+                className="block text-xs font-bold text-slate-700"
+              >
                 Alasan Penolakan <span className="text-rose-500">*</span>
               </label>
               <span
@@ -414,9 +417,9 @@ export default function TabPersetujuanPkl({
               </span>
             </div>
             <textarea
+              id="pkl-reject-reason"
               rows={3}
               required
-              autoFocus
               maxLength={250}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}

@@ -45,7 +45,7 @@ export default function TabFormJadwal({
       {/* Nama Kegiatan / Hari Libur */}
       <div>
         <div className="flex items-center justify-between gap-2">
-          <label className={UI_CLASSES.label}>
+          <label htmlFor="jadwal-nama" className={UI_CLASSES.label}>
             Nama hari libur / kegiatan <span className="text-rose-500">*</span>
           </label>
           <span className="text-[11px] font-mono text-slate-400 tabular-nums">
@@ -53,6 +53,7 @@ export default function TabFormJadwal({
           </span>
         </div>
         <input
+          id="jadwal-nama"
           type="text"
           maxLength={100}
           value={formData.nama}
@@ -66,9 +67,9 @@ export default function TabFormJadwal({
       {/* Rentang Tanggal */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
         <div className="min-w-0">
-          <label className={UI_CLASSES.label}>
+          <p className={UI_CLASSES.label}>
             Tanggal mulai <span className="text-rose-500">*</span>
-          </label>
+          </p>
           <CustomDatePicker
             value={formData.tanggalMulai}
             onChange={(val: string) => {
@@ -79,7 +80,7 @@ export default function TabFormJadwal({
           />
         </div>
         <div className="min-w-0">
-          <label className={UI_CLASSES.label}>Tanggal selesai</label>
+          <p className={UI_CLASSES.label}>Tanggal selesai</p>
           <CustomDatePicker
             value={formData.tanggalSelesai}
             minDate={formData.tanggalMulai}
@@ -94,7 +95,7 @@ export default function TabFormJadwal({
       {/* Kategori & Dampak Presensi */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
         <div className="min-w-0">
-          <label className={UI_CLASSES.label}>Kategori</label>
+          <p className={UI_CLASSES.label}>Kategori</p>
           <CustomDropdown
             value={formData.kategori}
             onChange={(val: string) => onFieldChange("kategori", val)}
@@ -104,7 +105,7 @@ export default function TabFormJadwal({
           />
         </div>
         <div className="min-w-0">
-          <label className={UI_CLASSES.label}>Dampak terhadap presensi</label>
+          <p className={UI_CLASSES.label}>Dampak terhadap presensi</p>
           <CustomDropdown
             value={formData.tipeHari}
             onChange={(val: string) =>
@@ -120,7 +121,7 @@ export default function TabFormJadwal({
       {/* Keterangan */}
       <div>
         <div className="flex items-center justify-between gap-2">
-          <label className={UI_CLASSES.label}>
+          <label htmlFor="jadwal-keterangan" className={UI_CLASSES.label}>
             Keterangan / nomor surat edaran{" "}
             <span className="text-slate-400 font-normal">(opsional)</span>
           </label>
@@ -135,6 +136,7 @@ export default function TabFormJadwal({
           </span>
         </div>
         <textarea
+          id="jadwal-keterangan"
           maxLength={250}
           value={formData.keterangan}
           onChange={(e) => onFieldChange("keterangan", e.target.value)}
@@ -147,9 +149,9 @@ export default function TabFormJadwal({
       {/* Lampiran Surat Edaran */}
       <div>
         <div className="flex items-baseline justify-between mb-1.5">
-          <label className="text-sm font-medium text-slate-700">
+          <p className="text-sm font-medium text-slate-700">
             Lampiran surat edaran
-          </label>
+          </p>
           <span className="text-xs text-slate-400">
             PDF, PNG, JPG · maks. 10MB
           </span>

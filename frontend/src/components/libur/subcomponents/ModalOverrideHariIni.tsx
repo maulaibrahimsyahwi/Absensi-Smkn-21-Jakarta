@@ -62,12 +62,15 @@ export default function ModalOverrideHariIni({
         <div className="space-y-4">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <label className={UI_CLASSES.label}>Nama kegiatan / alasan</label>
+              <label htmlFor="override-nama" className={UI_CLASSES.label}>
+                Nama kegiatan / alasan
+              </label>
               <span className="text-[11px] font-mono text-slate-400 tabular-nums">
                 {nama.length}/100
               </span>
             </div>
             <input
+              id="override-nama"
               type="text"
               maxLength={100}
               value={nama}
@@ -79,7 +82,9 @@ export default function ModalOverrideHariIni({
           </div>
           <div>
             <div className="flex items-center justify-between gap-2">
-              <label className={UI_CLASSES.label}>Keterangan singkat</label>
+              <label htmlFor="override-keterangan" className={UI_CLASSES.label}>
+                Keterangan singkat
+              </label>
               <span
                 className={`text-[11px] font-mono tabular-nums ${
                   keterangan.length >= 200
@@ -91,6 +96,7 @@ export default function ModalOverrideHariIni({
               </span>
             </div>
             <textarea
+              id="override-keterangan"
               maxLength={200}
               value={keterangan}
               onChange={(e) => setKeterangan(e.target.value)}

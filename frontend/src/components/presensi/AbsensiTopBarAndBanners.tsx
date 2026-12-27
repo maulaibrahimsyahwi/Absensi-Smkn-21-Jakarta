@@ -107,7 +107,11 @@ export default function AbsensiTopBarAndBanners({
           <button
             type="button"
             onClick={onToggleSimulateLocation}
-            title="Mode Dev: Toggle simulasi lokasi SMKN 21"
+            title={
+              geoSimulated
+                ? "Mode Dev aktif (simulasi lokasi SMKN 21). Klik untuk mematikan dan kembali ke GPS asli."
+                : "Aktifkan Mode Dev (simulasi lokasi SMKN 21)"
+            }
             aria-pressed={geoSimulated}
             className={`${chipCls} cursor-pointer transition-colors active:scale-95 ${
               geoSimulated
@@ -124,7 +128,7 @@ export default function AbsensiTopBarAndBanners({
               {geoSimulated
                 ? geoIsWithinRadius
                   ? "Mode Dev: SMKN 21"
-                  : "Mode Dev: Luar"
+                  : "Mode Dev: Aktif"
                 : "Mode Dev"}
             </span>
             <span className="sm:hidden">Dev</span>

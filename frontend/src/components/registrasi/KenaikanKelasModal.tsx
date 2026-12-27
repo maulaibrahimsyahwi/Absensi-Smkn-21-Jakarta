@@ -62,9 +62,8 @@ export default function KenaikanKelasModal({
   const countKnown = siswaList.length > 0;
   const jumlah = useMemo(
     () =>
-      siswaList.filter(
-        (s) => s.kelas === kelasAsal && s.status !== "Alumni",
-      ).length,
+      siswaList.filter((s) => s.kelas === kelasAsal && s.status !== "Alumni")
+        .length,
     [siswaList, kelasAsal],
   );
 
@@ -139,7 +138,12 @@ export default function KenaikanKelasModal({
 
   return (
     <>
-      <Sheet isOpen={isOpen} onClose={onClose} size="md" labelledBy="naik-title">
+      <Sheet
+        isOpen={isOpen}
+        onClose={onClose}
+        size="md"
+        labelledBy="naik-title"
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -182,7 +186,7 @@ export default function KenaikanKelasModal({
                   onChange={(v: string) => {
                     setKelasAsal(v);
                     setKelasTujuan(
-                      aksi === "naik_kelas" ? nextKelas(v) ?? "" : "",
+                      aksi === "naik_kelas" ? (nextKelas(v) ?? "") : "",
                     );
                   }}
                 />
@@ -196,8 +200,9 @@ export default function KenaikanKelasModal({
               {aksi === "naik_kelas" && (
                 <div>
                   <p className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                    <ArrowRight className="h-3.5 w-3.5" /> Kelas tujuan{" "}
-                    <span className="text-rose-500">*</span>
+                    <p className="mb-1.5 text-xs font-bold text-slate-700">
+                      Kelas tujuan <span className="text-rose-500">*</span>
+                    </p>
                   </p>
                   <CustomDropdown
                     value={kelasTujuan}
@@ -231,7 +236,9 @@ export default function KenaikanKelasModal({
         onClose={() => setConfirmOpen(false)}
         onConfirm={apply}
         loading={loading}
-        title={aksi === "lulus" ? "Luluskan rombel ini?" : "Naikkan rombel ini?"}
+        title={
+          aksi === "lulus" ? "Luluskan rombel ini?" : "Naikkan rombel ini?"
+        }
         confirmLabel="Terapkan"
         requireText={aksi === "lulus" ? "LULUSKAN" : "NAIK KELAS"}
         danger={aksi === "lulus"}
@@ -241,7 +248,8 @@ export default function KenaikanKelasModal({
           {countKnown && <> ({jumlah} siswa)</>}{" "}
           {aksi === "lulus" ? (
             <>
-              akan berstatus <b>Alumni</b> dan dinonaktifkan dari pemindaian presensi harian.
+              akan berstatus <b>Alumni</b> dan dinonaktifkan dari pemindaian
+              presensi harian.
             </>
           ) : (
             <>
@@ -250,7 +258,8 @@ export default function KenaikanKelasModal({
           )}
         </p>
         <InlineAlert type="warning">
-          Tindakan ini tidak dapat dibatalkan otomatis. Pastikan cadangan data sudah tersedia sebelum melanjutkan.
+          Tindakan ini tidak dapat dibatalkan otomatis. Pastikan cadangan data
+          sudah tersedia sebelum melanjutkan.
         </InlineAlert>
       </ConfirmSheet>
     </>

@@ -100,7 +100,7 @@ export default function ManajemenPiketTab() {
           "success",
           res.data.message || "Kunci perangkat perpustakaan berhasil direset.",
         );
-        fetchStafList();
+        void fetchStafList();
       } else {
         showNotification(
           "error",
@@ -135,12 +135,12 @@ export default function ManajemenPiketTab() {
   };
 
   useEffect(() => {
-    fetchStafList();
+    void fetchStafList();
   }, []);
 
   // Sinkronisasi realtime otomatis saat data staf/piket diperbarui
   useRealtimeSubscription(["piket", "siswa"], () => {
-    fetchStafList();
+    void fetchStafList();
   });
 
   const showNotification = (type: "success" | "error", message: string) => {
@@ -233,7 +233,7 @@ export default function ManajemenPiketTab() {
         setAddPassword("");
         setAddRole("piket");
         setAddJenisKelamin("Laki-laki");
-        fetchStafList();
+        void fetchStafList();
       }
     } catch (err: unknown) {
       const msg =
@@ -284,7 +284,7 @@ export default function ManajemenPiketTab() {
           `Data akun ${editNama} berhasil diperbarui.`,
         );
         setEditingStaf(null);
-        fetchStafList();
+        void fetchStafList();
       }
     } catch (err: unknown) {
       const msg =
@@ -344,7 +344,7 @@ export default function ManajemenPiketTab() {
           `Tanda tangan digital ${resetSignatureStaf.nama} berhasil direset. Guru dapat menggambar kembali saat login.`,
         );
         setResetSignatureStaf(null);
-        fetchStafList();
+        void fetchStafList();
       }
     } catch (err: unknown) {
       const msg =
@@ -386,7 +386,7 @@ export default function ManajemenPiketTab() {
         }
 
         setDeletingStaf(null);
-        fetchStafList();
+        void fetchStafList();
       }
     } catch (err: unknown) {
       const msg =
@@ -854,11 +854,12 @@ export default function ManajemenPiketTab() {
               )}
 
               <div>
-                <label className={labelCls}>
+                <label htmlFor="staf-add-nama" className={labelCls}>
                   Nama lengkap beserta gelar{" "}
                   <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  id="staf-add-nama"
                   type="text"
                   value={addNama}
                   onChange={(e) => setAddNama(e.target.value)}
@@ -869,11 +870,12 @@ export default function ManajemenPiketTab() {
               </div>
 
               <div>
-                <label className={labelCls}>
+                <label htmlFor="staf-add-nip" className={labelCls}>
                   NIP guru (Nomor Induk Pegawai){" "}
                   <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  id="staf-add-nip"
                   type="text"
                   value={addUsername}
                   onChange={(e) => {
@@ -887,8 +889,11 @@ export default function ManajemenPiketTab() {
               </div>
 
               <div>
-                <label className={labelCls}>Kata sandi awal</label>
+                <label htmlFor="staf-add-password" className={labelCls}>
+                  Kata sandi awal
+                </label>
                 <input
+                  id="staf-add-password"
                   type="text"
                   value={addPassword}
                   onChange={(e) => setAddPassword(e.target.value)}
@@ -905,9 +910,9 @@ export default function ManajemenPiketTab() {
               </div>
 
               <div>
-                <label className={labelCls}>
+                <p className={labelCls}>
                   Jenis kelamin <span className="text-rose-500">*</span>
-                </label>
+                </p>
                 <div className="grid grid-cols-2 gap-2">
                   {(["Laki-laki", "Perempuan"] as const).map((jk) => (
                     <button
@@ -927,7 +932,7 @@ export default function ManajemenPiketTab() {
               </div>
 
               <div>
-                <label className={labelCls}>Peran / wewenang akses</label>
+                <p className={labelCls}>Peran / wewenang akses</p>
                 <CustomDropdown
                   value={addRole}
                   onChange={(val) => setAddRole(String(val))}
@@ -987,8 +992,11 @@ export default function ManajemenPiketTab() {
               )}
 
               <div>
-                <label className={labelCls}>Nama lengkap beserta gelar</label>
+                <label htmlFor="staf-edit-nama" className={labelCls}>
+                  Nama lengkap beserta gelar
+                </label>
                 <input
+                  id="staf-edit-nama"
                   type="text"
                   value={editNama}
                   onChange={(e) => setEditNama(e.target.value)}
@@ -998,8 +1006,11 @@ export default function ManajemenPiketTab() {
               </div>
 
               <div>
-                <label className={labelCls}>Username / NIP akun</label>
+                <label htmlFor="staf-edit-username" className={labelCls}>
+                  Username / NIP akun
+                </label>
                 <input
+                  id="staf-edit-username"
                   type="text"
                   value={editUsername}
                   onChange={(e) => setEditUsername(e.target.value)}
@@ -1009,10 +1020,11 @@ export default function ManajemenPiketTab() {
               </div>
 
               <div>
-                <label className={labelCls}>
+                <label htmlFor="staf-edit-password" className={labelCls}>
                   Kata sandi baru (kosongkan jika tidak diubah)
                 </label>
                 <input
+                  id="staf-edit-password"
                   type="password"
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}
@@ -1022,7 +1034,7 @@ export default function ManajemenPiketTab() {
               </div>
 
               <div>
-                <label className={labelCls}>Jenis kelamin</label>
+                <p className={labelCls}>Jenis kelamin</p>
                 <div className="grid grid-cols-2 gap-2">
                   {(["Laki-laki", "Perempuan"] as const).map((jk) => (
                     <button
@@ -1042,7 +1054,7 @@ export default function ManajemenPiketTab() {
               </div>
 
               <div>
-                <label className={labelCls}>Peran / wewenang akses</label>
+                <p className={labelCls}>Peran / wewenang akses</p>
                 <CustomDropdown
                   value={editRole}
                   onChange={(val) => setEditRole(String(val))}
@@ -1106,8 +1118,11 @@ export default function ManajemenPiketTab() {
               </p>
 
               <div>
-                <label className={labelCls}>Kata sandi baru</label>
+                <label htmlFor="staf-reset-new-pass" className={labelCls}>
+                  Kata sandi baru
+                </label>
                 <input
+                  id="staf-reset-new-pass"
                   type="text"
                   value={resetNewPass}
                   onChange={(e) => setResetNewPass(e.target.value)}

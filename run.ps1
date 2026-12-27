@@ -12,12 +12,12 @@ param(
     [switch]$DisableAutoRestart
 )
 
-if (-not $PSScriptRoot -or $PSScriptRoot -eq "") {
-    if ($MyInvocation.MyCommand.Path) {
-        $PSScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-    } else {
-        $PSScriptRoot = (Get-Location).Path
-    }
+$ScriptDir = if ($PSScriptRoot) {
+    $PSScriptRoot
+} elseif ($MyInvocation.MyCommand.Path) {
+    Split-Path -Parent $MyInvocation.MyCommand.Path
+} else {
+    (Get-Location).Path
 }
 
 # --- Fitur Auto-Restart saat PC Menyala / Setelah Mati Lampu ---
@@ -33,8 +33,8 @@ if ($EnableAutoRestart) {
         $wscript = New-Object -ComObject WScript.Shell
         $shortcut = $wscript.CreateShortcut($startupShortcut)
         $shortcut.TargetPath = "powershell.exe"
-        $shortcut.Arguments = "-ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\run.ps1`" -Mode prod -NoBrowser"
-        $shortcut.WorkingDirectory = $PSScriptRoot
+        $shortcut.Arguments = "-ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptDir\run.ps1`" -Mode prod -NoBrowser"
+        $shortcut.WorkingDirectory = $ScriptDir
         $shortcut.Description = "Auto-start Sistem Absensi SMKN 21 Jakarta setelah restart atau mati lampu"
         $shortcut.Save()
         Write-Host "[OK] Startup Shortcut berhasil dibuat di folder Startup Windows:" -ForegroundColor Green
@@ -42,7 +42,7 @@ if ($EnableAutoRestart) {
 
         # 2. Opsional: Buat Windows Scheduled Task jika hak Administrator tersedia
         $taskName = "SMKN21_Absensi_Server"
-        $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\run.ps1`" -Mode prod -NoBrowser" -WorkingDirectory $PSScriptRoot
+        $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptDir\run.ps1`" -Mode prod -NoBrowser" -WorkingDirectory $ScriptDir
         $trigger = New-ScheduledTaskTrigger -AtLogOn
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Days 365)
         Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Description "Otomatis menjalankan Sistem Absensi SMKN 21 saat PC menyala" -Force -ErrorAction SilentlyContinue | Out-Null
@@ -72,9 +72,9 @@ $backendScript = if ($isProd) { "run_production.py" } else { "app.py" }
 $frontendCmd = if ($isProd) { "npm run preview" } else { "npm run dev" }
 $modeLabel = if ($isProd) { "PRODUKSI (Waitress WSGI + Vite Production Preview Bundle)" } else { "DEVELOPMENT (Flask Debug & Vite Dev Server Auto-Reload)" }
 
-$backendExe = Join-Path $PSScriptRoot "backend\venv\Scripts\python.exe"
-$backendDir = Join-Path $PSScriptRoot "backend"
-$frontendDir = Join-Path $PSScriptRoot "frontend"
+$backendExe = Join-Path $ScriptDir "backend\venv\Scripts\python.exe"
+$backendDir = Join-Path $ScriptDir "backend"
+$frontendDir = Join-Path $ScriptDir "frontend"
 
 Write-Host "================================================================" -ForegroundColor Cyan
 Write-Host "   SISTEM ABSENSI & MONITORING SMKN 21 JAKARTA" -ForegroundColor Yellow

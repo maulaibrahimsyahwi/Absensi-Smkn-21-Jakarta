@@ -150,7 +150,10 @@ export default function ModalForceMajeure({
 
             {/* Pilihan Cepat Alasan */}
             <div className="space-y-2">
-              <label className="block text-xs font-bold text-slate-700">
+              <label
+                htmlFor="force-majeure-alasan"
+                className="block text-xs font-bold text-slate-700"
+              >
                 Pilihan Cepat Alasan Kejadian{" "}
                 <span className="text-rose-500">*</span>
               </label>
@@ -184,6 +187,7 @@ export default function ModalForceMajeure({
               </div>
 
               <textarea
+                id="force-majeure-alasan"
                 rows={2}
                 maxLength={200}
                 value={alasan}

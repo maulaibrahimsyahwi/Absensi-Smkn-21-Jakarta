@@ -255,9 +255,9 @@ export default function ModalDispensasiMassal({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2">
-                    <label className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                    <p className="font-bold text-slate-800 text-xs uppercase tracking-wider">
                       Pilih Siswa Delegasi
-                    </label>
+                    </p>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-200">
                       {selectedIds.size}
                     </span>
@@ -328,10 +328,12 @@ export default function ModalDispensasiMassal({
                   filteredStudents.map((s) => {
                     const isChecked = selectedIds.has(s.id);
                     return (
-                      <div
+                      <button
                         key={s.id}
+                        type="button"
+                        aria-pressed={isChecked}
                         onClick={() => toggleSelectStudent(s.id)}
-                        className={`p-3 flex items-center justify-between transition-all cursor-pointer ${
+                        className={`w-full text-left p-3 flex items-center justify-between transition-all cursor-pointer ${
                           isChecked
                             ? "bg-purple-50/90 hover:bg-purple-100/70"
                             : "hover:bg-slate-100/70 bg-white"
@@ -366,7 +368,7 @@ export default function ModalDispensasiMassal({
                             Terpilih
                           </span>
                         )}
-                      </div>
+                      </button>
                     );
                   })
                 )}

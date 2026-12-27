@@ -52,7 +52,10 @@ export default function IzinIdentityAndReasonPanel({
         {/* Field 1: NIS Siswa */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+            <label
+              htmlFor="izin-nis-siswa"
+              className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+            >
               Nomor Induk Siswa (NIS) <span className="text-rose-500">*</span>
             </label>
             {siswaData && (
@@ -64,6 +67,7 @@ export default function IzinIdentityAndReasonPanel({
           </div>
           <div className="relative">
             <input
+              id="izin-nis-siswa"
               type="text"
               value={nis}
               readOnly={isSiswa}
@@ -106,9 +110,9 @@ export default function IzinIdentityAndReasonPanel({
 
         {/* Field 2: Tipe Izin (Sakit vs Izin) */}
         <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+          <p className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Jenis Ketidakhadiran <span className="text-rose-500">*</span>
-          </label>
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
@@ -164,9 +168,9 @@ export default function IzinIdentityAndReasonPanel({
         <div className="space-y-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <p className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                 Tanggal Mulai <span className="text-rose-500">*</span>
-              </label>
+              </p>
               <CustomDatePicker
                 value={tanggalMulai}
                 onChange={onTanggalMulaiChange}
@@ -176,9 +180,9 @@ export default function IzinIdentityAndReasonPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <p className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                 Tanggal Selesai <span className="text-rose-500">*</span>
-              </label>
+              </p>
               <CustomDatePicker
                 value={tanggalSelesai}
                 minDate={tanggalMulai}
@@ -201,7 +205,10 @@ export default function IzinIdentityAndReasonPanel({
         {/* Field 4: Alasan / Keterangan */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+            <label
+              htmlFor="izin-alasan-keterangan"
+              className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+            >
               Alasan / Keterangan <span className="text-rose-500">*</span>
             </label>
             <span
@@ -217,6 +224,7 @@ export default function IzinIdentityAndReasonPanel({
             </span>
           </div>
           <textarea
+            id="izin-alasan-keterangan"
             rows={3}
             maxLength={200}
             value={alasan}

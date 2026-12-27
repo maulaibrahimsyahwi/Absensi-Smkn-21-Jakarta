@@ -158,7 +158,7 @@ export default function PortalSiswaDisciplineCard({
                           isPrestasi ? "text-emerald-700" : "text-[#172554]"
                         }`}
                       >
-                        {isPrestasi ? `${item.poin} Poin` : `${item.poin} Poin`}
+                        {`${item.poin} Poin`}
                       </span>
                       <span className="text-[11px] font-medium text-slate-500">
                         {isPrestasi ? "Prestasi" : kat.label}

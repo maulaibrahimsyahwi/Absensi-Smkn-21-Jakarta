@@ -44,15 +44,14 @@ export default function ModalPreviewSuratEdaran({
   return (
     <div
       className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60"
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={nama}
     >
-      <div
-        className="bg-white rounded-lg w-full max-w-4xl max-h-[92vh] flex flex-col border border-slate-200 shadow-lg overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="bg-white rounded-lg w-full max-w-4xl max-h-[92vh] flex flex-col border border-slate-200 shadow-lg overflow-hidden">
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">

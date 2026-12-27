@@ -206,7 +206,10 @@ export default function MedicalExemptionModal({
               {reason === "Lainnya" && (
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="block text-xs font-bold text-slate-700">
+                    <label
+                      htmlFor="medical-exemption-catatan"
+                      className="block text-xs font-bold text-slate-700"
+                    >
                       Catatan Kategori Lainnya (Singkat)
                     </label>
                     <span
@@ -220,6 +223,7 @@ export default function MedicalExemptionModal({
                     </span>
                   </div>
                   <input
+                    id="medical-exemption-catatan"
                     type="text"
                     maxLength={100}
                     value={catatanLainnya}

@@ -44,7 +44,7 @@ export default function ConfirmSheet({
 
   const handleConfirm = () => {
     if (!matchesRequirement || loading) return;
-    onConfirm();
+    void onConfirm();
   };
 
   return (
@@ -75,7 +75,6 @@ export default function ConfirmSheet({
                   onChange={(e) => setTyped(e.target.value)}
                   placeholder={`Ketik "${requireText}"`}
                   className={`${INPUT_CLASS} font-mono uppercase`}
-                  autoFocus
                 />
               </div>
             )}

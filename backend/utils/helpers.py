@@ -73,7 +73,7 @@ def validate_siswa_input(nis, nama, kelas):
         return False, "Kelas dan jurusan wajib dipilih"
     
     # Validasi format kelas: Wajib diawali tingkat X, XI, atau XII dan nama jurusan/rombel
-    kelas_pattern = r'^(X|XI|XII)\s+[A-Za-z0-9\s\-]+$'
+    kelas_pattern = r'^(?:X|XI|XII)\s+[A-Za-z0-9\-]+(?:\s+[A-Za-z0-9\-]+)*$'
     if not re.match(kelas_pattern, kelas):
         return False, "Format kelas tidak valid! Wajib diawali tingkat X, XI, atau XII dan nama jurusan/rombel (Contoh: X PPLG 1 atau X PPLG)."
 
@@ -126,11 +126,11 @@ def is_point_in_polygon(lat, lon, polygon):
         if lon > min(p1_lon, p2_lon):
             if lon <= max(p1_lon, p2_lon):
                 if lat <= max(p1_lat, p2_lat):
-                    if p1_lon != p2_lon:
+                    if not math.isclose(p1_lon, p2_lon, abs_tol=1e-12):
                         lat_inters = (lon - p1_lon) * (p2_lat - p1_lat) / (p2_lon - p1_lon) + p1_lat
                     else:
                         lat_inters = p1_lat
-                    if p1_lat == p2_lat or lat <= lat_inters:
+                    if math.isclose(p1_lat, p2_lat, abs_tol=1e-12) or lat <= lat_inters:
                         inside = not inside
         p1_lat, p1_lon = p2_lat, p2_lon
 

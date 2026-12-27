@@ -79,9 +79,9 @@ export default function IzinEvidenceAndSubmitPanel({
         {/* Field 5: Foto Surat Keterangan / Bukti — 1 Kolom Drag & Drop + Pilihan Upload / Kamera */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+            <p className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
               Bukti Surat Keterangan <span className="text-rose-500">*</span>
-            </label>
+            </p>
             <span className="text-[11px] text-slate-500 font-medium">
               Maks. 3 MB
             </span>
@@ -199,10 +199,10 @@ export default function IzinEvidenceAndSubmitPanel({
 
         {/* Field 6: Tanda Tangan Digital */}
         <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+          <p className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Tanda Tangan Digital Siswa / Orang Tua{" "}
             <span className="text-rose-500">*</span>
-          </label>
+          </p>
 
           {studentSignature ? (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 flex items-center justify-between gap-3">

@@ -121,7 +121,7 @@ export default function AbsensiPerpus() {
   }, []);
 
   useEffect(() => {
-    fetchHoliday();
+    void fetchHoliday();
   }, [fetchHoliday]);
 
   const fetchTodayLogs = useCallback(async () => {
@@ -144,19 +144,19 @@ export default function AbsensiPerpus() {
 
   useEffect(() => {
     if (isPerpus || isAdmin || isPiket) {
-      fetchTodayLogs();
+      void fetchTodayLogs();
     }
   }, [fetchTodayLogs, isPerpus, isAdmin, isPiket]);
 
   useRealtimeSubscription(["presensi", "libur"], (ev) => {
     if (ev.changedModules?.includes("libur")) {
-      fetchHoliday();
+      void fetchHoliday();
     }
     if (
       (isPerpus || isAdmin || isPiket) &&
       (!ev.changedModules?.length || ev.changedModules.includes("presensi"))
     ) {
-      fetchTodayLogs();
+      void fetchTodayLogs();
     }
   });
 
@@ -198,7 +198,7 @@ export default function AbsensiPerpus() {
     holidayLoaded && (isHoliday || (isRawWeekend && !isSpecialSchoolDay));
 
   const openLogModal = useCallback(() => {
-    fetchTodayLogs();
+    void fetchTodayLogs();
     setShowLogSheet(true);
   }, [fetchTodayLogs]);
 

@@ -26,7 +26,7 @@ export default function SortableTh({
   className = "",
   children,
 }: SortableThProps) {
-  const targetField = field ?? (currentKey !== undefined ? sortKey : sortKey);
+  const targetField = field ?? sortKey;
   const activeKey = currentKey !== undefined ? currentKey : sortKey;
   const dir = direction ?? sortDir ?? "asc";
   const active = activeKey === targetField;

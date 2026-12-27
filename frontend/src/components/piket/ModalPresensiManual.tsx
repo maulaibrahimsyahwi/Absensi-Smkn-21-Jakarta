@@ -166,12 +166,16 @@ export default function ModalPresensiManual({
 
             {/* Cari Siswa */}
             <div className="space-y-1.5 relative" ref={dropdownRef}>
-              <label className="block text-xs font-bold text-slate-700">
+              <label
+                htmlFor="presensi-manual-search-siswa"
+                className="block text-xs font-bold text-slate-700"
+              >
                 Cari Identitas Siswa <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
+                  id="presensi-manual-search-siswa"
                   type="text"
                   value={studentSearch}
                   onChange={(e) => {

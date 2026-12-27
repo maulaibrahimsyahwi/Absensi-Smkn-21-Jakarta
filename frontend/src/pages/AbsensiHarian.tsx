@@ -110,9 +110,13 @@ export default function AbsensiHarian(): React.JSX.Element {
         onOpenOfflineModal={() => setShowOfflineModal(true)}
         geoSimulated={geoState.simulated}
         geoIsWithinRadius={geoState.isWithinRadius}
-        onToggleSimulateLocation={() =>
-          simulateLocation(!geoState.isWithinRadius)
-        }
+        onToggleSimulateLocation={() => {
+          if (geoState.simulated) {
+            void checkGeofence();
+          } else {
+            simulateLocation(true);
+          }
+        }}
         jamBukaLabel={jamBukaLabel}
         jamBatasLabel={jamBatasLabel}
         modeDarurat={Boolean(attendanceToday?.mode_darurat)}

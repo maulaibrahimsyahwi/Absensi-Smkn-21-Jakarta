@@ -240,7 +240,6 @@ export default function TabInfoProfil({
                 onChange={(e) => setNameValue(e.target.value)}
                 placeholder="Contoh: Drs. H. Ahmad Fauzi, M.Pd"
                 className="w-full text-xs sm:text-sm px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                autoFocus
                 required
               />
               <div className="flex items-center gap-2">

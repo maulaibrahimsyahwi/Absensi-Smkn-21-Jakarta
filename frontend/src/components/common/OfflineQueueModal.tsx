@@ -79,7 +79,7 @@ export default function OfflineQueueModal({
   };
 
   const handleClear = () => {
-    clearOfflineQueue();
+    void clearOfflineQueue();
     refresh();
     setConfirmClear(false);
     setStatus({ type: "success", message: "Antrean offline dikosongkan." });

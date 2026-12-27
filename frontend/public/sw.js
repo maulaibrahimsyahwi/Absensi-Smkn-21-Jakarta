@@ -3,7 +3,7 @@
 // Memberikan kemampuan PWA Offline-Aware, Cache Cepat, & Background Sync
 // ====================================================================
 
-const CACHE_NAME = "smkn21-absensi-cache-v8";
+const CACHE_NAME = "smkn21-absensi-cache-v9";
 
 // Aset statis inti yang dicache saat instalasi service worker
 const CORE_ASSETS = [
@@ -96,7 +96,7 @@ self.addEventListener("fetch", (event) => {
           const fetchPromise = fetch(request)
             .then((networkResponse) => {
               if (networkResponse && networkResponse.status === 200) {
-                cache.put(request, networkResponse.clone());
+                void cache.put(request, networkResponse.clone()).catch(() => {});
               }
               return networkResponse;
             })
@@ -116,9 +116,10 @@ self.addEventListener("fetch", (event) => {
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseToCache);
-            });
+            void caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, responseToCache))
+              .catch(() => {});
           }
           return networkResponse;
         })
@@ -142,9 +143,10 @@ self.addEventListener("fetch", (event) => {
             networkResponse.type === "basic"
           ) {
             const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseToCache);
-            });
+            void caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, responseToCache))
+              .catch(() => {});
           }
           return networkResponse;
         })

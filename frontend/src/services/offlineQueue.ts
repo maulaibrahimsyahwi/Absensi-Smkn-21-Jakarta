@@ -91,7 +91,7 @@ const TIME_ANCHOR_KEY = "smkn21_server_time_anchor";
 export function setServerTimeAnchor(serverTimestampStr: string): void {
   try {
     const serverMs = new Date(serverTimestampStr).getTime();
-    if (!isNaN(serverMs) && typeof window !== "undefined") {
+    if (!Number.isNaN(serverMs) && typeof window !== "undefined") {
       const anchor = {
         serverMs,
         clientPerfNow: performance.now(),
@@ -135,11 +135,23 @@ const emit = (name: string, detail?: unknown) => {
 const nowWib = (): string =>
   getEstimatedServerDate().toLocaleString("sv-SE", { timeZone: "Asia/Jakarta" }); // e.g. "2026-10-07 04:45:00"
 
-const generateEntryId = (): string =>
-  "off_" +
-  (typeof crypto !== "undefined" && crypto.randomUUID
-    ? crypto.randomUUID()
-    : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+let offlineIdCounter = 0;
+
+const generateEntryId = (): string => {
+  if (typeof crypto !== "undefined") {
+    if (typeof crypto.randomUUID === "function") {
+      return `off_${crypto.randomUUID()}`;
+    }
+    if (typeof crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(6);
+      crypto.getRandomValues(bytes);
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      return `off_${Date.now()}_${hex}`;
+    }
+  }
+  offlineIdCounter += 1;
+  return `off_${Date.now()}_${offlineIdCounter}`;
+};
 
 /**
  * Inisialisasi antrean offline dari IndexedDB dan migrasi antrean lama dari localStorage jika ada.
@@ -471,7 +483,7 @@ export async function clearOfflineQueue(): Promise<void> {
 
 // Inisialisasi otomatis dan penanganan pemicu sinkronisasi
 if (typeof window !== "undefined") {
-  initOfflineQueue();
+  void initOfflineQueue();
 
   const trySyncIfPossible = () => {
     if (cache.length > 0 && navigator.onLine && localStorage.getItem(TOKEN_KEY)) {

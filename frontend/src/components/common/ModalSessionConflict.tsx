@@ -156,7 +156,6 @@ export default function ModalSessionConflict() {
         </div>
 
         <Button
-          autoFocus
           variant="primary"
           className="mt-4 w-full"
           onClick={handleRedirectToLogin}

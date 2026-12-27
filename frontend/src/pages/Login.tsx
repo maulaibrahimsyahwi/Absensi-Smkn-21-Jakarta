@@ -54,7 +54,7 @@ export default function Login() {
   // Jika sudah pernah login (sesi aktif), langsung arahkan ke portal masing-masing
   useEffect(() => {
     if (!loadingAuth && user) {
-      handleRedirect(user);
+      void handleRedirect(user);
     }
   }, [user, loadingAuth]);
 
@@ -99,7 +99,7 @@ export default function Login() {
       );
 
       if (result.success && result.user) {
-        handleRedirect(result.user);
+        void handleRedirect(result.user);
       } else if (result.requires_2fa) {
         setStep("2fa");
         setTotpCode("");
@@ -126,7 +126,7 @@ export default function Login() {
       );
 
       if (result.success && result.user) {
-        handleRedirect(result.user);
+        void handleRedirect(result.user);
       } else {
         lastAutoCode.current = "";
         setTotpCode("");
@@ -345,16 +345,19 @@ export default function Login() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 text-center">
+                  <label
+                    htmlFor="login-totp-code"
+                    className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 text-center"
+                  >
                     Kode 6-Digit OTP
                   </label>
                   <input
+                    id="login-totp-code"
                     type="text"
                     inputMode="numeric"
                     pattern="[0-9]*"
                     maxLength={6}
                     autoComplete="one-time-code"
-                    autoFocus
                     value={totpCode}
                     onChange={(e) =>
                       setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))

@@ -867,7 +867,7 @@ export default function PerpusFaceScannerView({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    confirmAndSave(customKeperluan);
+                    void confirmAndSave(customKeperluan);
                   }}
                   className="rounded-2xl border border-[#A9C9FF] bg-[#F5F8FF]/80 p-3.5 space-y-2.5"
                 >
@@ -882,7 +882,6 @@ export default function PerpusFaceScannerView({
                       id="custom-keperluan-perpus"
                       type="text"
                       required
-                      autoFocus
                       maxLength={120}
                       placeholder="Contoh: Konsultasi pustakawan, mencetak tugas..."
                       value={customKeperluan}
@@ -1019,7 +1018,7 @@ export default function PerpusFaceScannerView({
             onSubmit={(e) => {
               e.preventDefault();
               if (secondFactor.length >= disambig.digits && !loading) {
-                identifyFace("", {
+                void identifyFace("", {
                   ticket: disambig.ticket,
                   secondFactor,
                 });
@@ -1063,7 +1062,6 @@ export default function PerpusFaceScannerView({
                 inputMode="numeric"
                 pattern="[0-9]*"
                 autoComplete="off"
-                autoFocus
                 maxLength={8}
                 value={secondFactor}
                 onChange={(e) =>

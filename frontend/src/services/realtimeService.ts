@@ -92,7 +92,7 @@ class RealtimeBus {
         this.pendingImmediateCheck = true;
         return;
       }
-      this.checkPulse().finally(() => this.schedule());
+      void this.checkPulse().finally(() => this.schedule());
     };
 
     document.addEventListener("visibilitychange", () => {
@@ -121,7 +121,7 @@ class RealtimeBus {
   }
 
   startPulsePolling(): void {
-    this.checkPulse().finally(() => this.schedule());
+    void this.checkPulse().finally(() => this.schedule());
   }
 
   stopPulsePolling(): void {
@@ -184,7 +184,7 @@ class RealtimeBus {
       this.isPolling = false;
       if (this.pendingImmediateCheck && this.subscribers.size > 0) {
         this.pendingImmediateCheck = false;
-        this.checkPulse().finally(() => this.schedule());
+        void this.checkPulse().finally(() => this.schedule());
       }
     }
   }

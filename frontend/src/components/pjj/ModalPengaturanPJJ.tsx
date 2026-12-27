@@ -398,9 +398,9 @@ export default function ModalPengaturanPJJ({
               <>
                 {/* 1. TOGGLE PER TINGKAT (X, XI, XII) */}
                 <div className="bg-[#F8FAFC] p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  <p className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                     Tingkat Kelas
-                  </label>
+                  </p>
 
                   <div className="grid grid-cols-3 gap-2.5">
                     {TINGKAT.map((tingkat) => {
@@ -465,14 +465,16 @@ export default function ModalPengaturanPJJ({
                                   <Square className="w-5 h-5 text-slate-300" />
                                 )}
                               </button>
-                              <div
+                              <button
+                                type="button"
+                                aria-expanded={Boolean(isExpanded)}
                                 onClick={() =>
                                   setExpandedJurusan((prev) => ({
                                     ...prev,
                                     [kodeJurusan]: !prev[kodeJurusan],
                                   }))
                                 }
-                                className="cursor-pointer min-w-0"
+                                className="cursor-pointer min-w-0 text-left"
                               >
                                 <span className="font-bold text-xs text-slate-800">
                                   {kodeJurusan}
@@ -480,7 +482,7 @@ export default function ModalPengaturanPJJ({
                                 <span className="text-xs text-slate-500 ml-1.5 truncate hidden sm:inline">
                                   {jurInfo.nama}
                                 </span>
-                              </div>
+                              </button>
                             </div>
 
                             <div className="flex items-center gap-2 flex-shrink-0">
@@ -543,9 +545,9 @@ export default function ModalPengaturanPJJ({
                 {/* 3. PERIODE WAKTU & KETERANGAN */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    <p className="block text-xs font-bold text-slate-700 mb-1.5">
                       Tanggal Mulai <span className="text-rose-500">*</span>
-                    </label>
+                    </p>
                     <CustomDatePicker
                       className="w-full"
                       value={tanggalMulai}
@@ -562,9 +564,9 @@ export default function ModalPengaturanPJJ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    <p className="block text-xs font-bold text-slate-700 mb-1.5">
                       Tanggal Selesai <span className="text-rose-500">*</span>
-                    </label>
+                    </p>
                     <CustomDatePicker
                       className="w-full"
                       value={tanggalSelesai}
@@ -579,7 +581,10 @@ export default function ModalPengaturanPJJ({
 
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="block text-xs font-bold text-slate-700">
+                    <label
+                      htmlFor="pjj-catatan-kebijakan"
+                      className="block text-xs font-bold text-slate-700"
+                    >
                       Catatan Kebijakan Daring
                     </label>
                     <span
@@ -593,6 +598,7 @@ export default function ModalPengaturanPJJ({
                     </span>
                   </div>
                   <input
+                    id="pjj-catatan-kebijakan"
                     type="text"
                     maxLength={200}
                     value={keterangan}

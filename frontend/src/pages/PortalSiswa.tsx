@@ -304,7 +304,7 @@ export default function PortalSiswa(): React.JSX.Element {
           isOpen={isProfileModalOpen}
           onClose={() => {
             setIsProfileModalOpen(false);
-            fetchPersonalData();
+            void fetchPersonalData();
           }}
           initialTab={profileModalTab}
         />

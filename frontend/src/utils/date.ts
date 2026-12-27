@@ -36,7 +36,7 @@ export const nowWib = (): string => {
 
 export const nowYearWib = (): number => {
   const parts = todayWib().split("-");
-  return parseInt(parts[0], 10) || new Date().getFullYear();
+  return Number.parseInt(parts[0], 10) || new Date().getFullYear();
 };
 
 export const isExemptActive = (until?: string | null): boolean =>

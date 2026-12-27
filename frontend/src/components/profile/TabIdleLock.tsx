@@ -134,9 +134,9 @@ export default function TabIdleLock({
 
           {/* Grid Pilihan Durasi */}
           <div className="space-y-2">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Pilih Waktu Tenggang
-            </label>
+            </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {IDLE_TIMEOUT_OPTIONS.map((opt) => {
                 const active = selectedMinutes === opt.value;

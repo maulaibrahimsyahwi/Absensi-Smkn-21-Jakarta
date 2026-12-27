@@ -5,27 +5,39 @@
  */
 
 const STORAGE_KEY = "smkn21_device_id";
+let fallbackCounter = 0;
+
+function generateSecureToken(byteLength = 8): string {
+  if (typeof crypto !== "undefined") {
+    if (typeof crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(byteLength);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    if (typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID().replace(/-/g, "").slice(0, byteLength * 2);
+    }
+  }
+  fallbackCounter += 1;
+  return `${Date.now().toString(36)}${fallbackCounter.toString(36)}`;
+}
 
 export function getDeviceId(): string {
   try {
     let id = localStorage.getItem(STORAGE_KEY);
     if (!id || typeof id !== "string" || id.length < 16) {
       // Generate crypto-random UUID
-      if (typeof window !== 'undefined' && window.crypto && window.crypto.randomUUID) {
-        id = "dev_" + window.crypto.randomUUID();
+      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        id = "dev_" + crypto.randomUUID();
       } else {
-        id =
-          "dev_" +
-          Math.random().toString(36).substring(2, 15) +
-          "_" +
-          Date.now().toString(36);
+        id = `dev_${generateSecureToken(8)}_${Date.now().toString(36)}`;
       }
       localStorage.setItem(STORAGE_KEY, id);
     }
     return id;
-  } catch (_e) {
+  } catch {
     // Fallback jika localStorage diblokir
-    return "dev_fallback_" + Math.random().toString(36).substring(2, 10);
+    return `dev_fallback_${generateSecureToken(6)}`;
   }
 }
 
@@ -37,16 +49,12 @@ export function getOrCreateDeviceId(): string {
   try {
     let deviceId = localStorage.getItem("perpus_device_id");
     if (!deviceId) {
-      deviceId =
-        "DEV-PERPUS-" +
-        Math.random().toString(36).substring(2, 11).toUpperCase() +
-        "-" +
-        Date.now();
+      deviceId = `DEV-PERPUS-${generateSecureToken(6).toUpperCase()}-${Date.now()}`;
       localStorage.setItem("perpus_device_id", deviceId);
     }
     return deviceId;
-  } catch (_e) {
-    return "DEV-PERPUS-FALLBACK-" + Date.now();
+  } catch {
+    return `DEV-PERPUS-FALLBACK-${Date.now()}`;
   }
 }
 

@@ -5,7 +5,7 @@ export const normalizeKelas = (v: string): string =>
   v.trim().toUpperCase().replace(/\s+/g, " ");
 
 export const parseKelas = (kelas: string): { tingkat: Tingkat; rombel: string } | null => {
-  const m = normalizeKelas(kelas).match(/^(XII|XI|X)\s+(.+)$/);
+  const m = normalizeKelas(kelas).match(/^(XII|XI|X) (\S.*)$/);
   return m ? { tingkat: m[1] as Tingkat, rombel: m[2] } : null;
 };
 

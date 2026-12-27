@@ -331,7 +331,7 @@ export function useDashboardData() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.resolve().then(() => {
+    void Promise.resolve().then(() => {
       if (!cancelled) {
         void fetchData();
       }

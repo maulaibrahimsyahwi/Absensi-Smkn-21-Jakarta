@@ -305,10 +305,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
     };
 
-    verifySession(true);
-    const intervalId = setInterval(() => verifySession(), 60_000);
+    void verifySession(true);
+    const intervalId = setInterval(() => {
+      void verifySession();
+    }, 60_000);
     const onVisible = () => {
-      if (document.visibilityState === "visible") verifySession();
+      if (document.visibilityState === "visible") void verifySession();
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);

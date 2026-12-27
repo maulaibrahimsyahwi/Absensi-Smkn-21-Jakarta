@@ -20,7 +20,7 @@ export default function PelanggaranPoinSelector({
   return (
     <div>
       <div className="mb-1.5 flex h-5 items-center justify-between gap-2">
-        <label className="text-xs font-bold text-[#172554]">
+        <p className="text-xs font-bold text-[#172554]">
           {kategoriForm === "Prestasi"
             ? "Poin Reward Apresiasi"
             : "Bobot Poin Pelanggaran"}{" "}
@@ -31,7 +31,7 @@ export default function PelanggaranPoinSelector({
           >
             *
           </span>
-        </label>
+        </p>
         {poin && (
           <span
             className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${

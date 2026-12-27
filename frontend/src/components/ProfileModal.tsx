@@ -233,7 +233,6 @@ export default function ProfileModal({
                   <input
                     id="perpus-verify-password"
                     type={showVerifyPw ? "text" : "password"}
-                    autoFocus
                     autoComplete="current-password"
                     value={verifyPassword}
                     onChange={(e) => {

@@ -69,7 +69,20 @@ export function useGeofence(targetCoordinates: TargetCoordinates): UseGeofenceRe
 
   const checkGeofence = useCallback(async () => {
     const reqId = ++requestIdRef.current;
-    setGeoState((prev) => ({ ...prev, loading: true, error: null }));
+    // Reset penuh status simulasi & koordinat lama agar Mode Dev tidak bocor ke pembacaan GPS asli
+    setGeoState({
+      loading: true,
+      latitude: null,
+      longitude: null,
+      accuracy: null,
+      distanceMeters: null,
+      isWithinRadius: false,
+      insidePolygon: false,
+      error: null,
+      simulated: false,
+      isMock: false,
+      gpsSamples: null,
+    });
     try {
       const loc = await getCurrentLocation({
         enableHighAccuracy: true,
@@ -107,12 +120,23 @@ export function useGeofence(targetCoordinates: TargetCoordinates): UseGeofenceRe
       });
     } catch (err: unknown) {
       if (reqId !== requestIdRef.current) return;
-      const message = err instanceof Error ? err.message : "Gagal memperoleh titik koordinat GPS";
-      setGeoState((prev) => ({
-        ...prev,
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Gagal memperoleh titik koordinat GPS";
+      setGeoState({
         loading: false,
+        latitude: null,
+        longitude: null,
+        accuracy: null,
+        distanceMeters: null,
+        isWithinRadius: false,
+        insidePolygon: false,
         error: message,
-      }));
+        simulated: false,
+        isMock: false,
+        gpsSamples: null,
+      });
     }
   }, [
     targetCoordinates.latitude,

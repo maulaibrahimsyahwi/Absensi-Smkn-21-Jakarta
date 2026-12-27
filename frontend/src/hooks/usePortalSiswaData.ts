@@ -249,7 +249,7 @@ export function usePortalSiswaData() {
     const cached = cacheKey
       ? getPageCache<PortalSiswaCachePayload>(cacheKey)
       : null;
-    fetchPersonalData(Boolean(cached?.personalData));
+    void fetchPersonalData(Boolean(cached?.personalData));
   }, [user]);
 
   useRealtimeSubscription(
@@ -264,7 +264,7 @@ export function usePortalSiswaData() {
       "pkl",
     ],
     () => {
-      fetchPersonalData(true);
+      void fetchPersonalData(true);
     },
   );
 
@@ -290,7 +290,7 @@ export function usePortalSiswaData() {
       setPushStatus("unsupported");
       return;
     }
-    isSubscribedToPush().then((subscribed) => {
+    void isSubscribedToPush().then((subscribed) => {
       setPushStatus(subscribed ? "subscribed" : "unsubscribed");
     });
   }, []);
@@ -366,7 +366,7 @@ export function usePortalSiswaData() {
         type: "success",
         message: "Tanda tangan digital Anda berhasil disimpan!",
       });
-      fetchPersonalData();
+      void fetchPersonalData();
     } else {
       setNotification({
         type: "error",

@@ -561,4 +561,5 @@ if __name__ == '__main__':
     except Exception as e_sched:
         app.logger.warning(f"Gagal memulai auto-backup scheduler: {e_sched}")
     is_debug = os.environ.get('FLASK_DEBUG') == '1'
-    app.run(debug=is_debug, host="0.0.0.0", port=int(os.environ.get('PORT', 5000)))
+    host = os.environ.get('HOST', '127.0.0.1')
+    app.run(debug=is_debug, host=host, port=int(os.environ.get('PORT', 5000)))

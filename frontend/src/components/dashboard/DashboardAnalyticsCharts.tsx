@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   BarChartDuotoneIcon,
   UsersDuotoneIcon,
@@ -54,6 +55,8 @@ function extractTingkat(kelas: string): string {
   return m ? m[1].toUpperCase() : "Lainnya";
 }
 
+const CLASSES_PER_PAGE = 4;
+
 export default function DashboardAnalyticsCharts({
   stats = {},
   siswaList = [],
@@ -62,8 +65,10 @@ export default function DashboardAnalyticsCharts({
   isPiket = false,
   loading = false,
 }: DashboardAnalyticsChartsProps): React.JSX.Element {
+  const [isExpanded, setIsExpanded] = useState(true);
   const [chartMode, setChartMode] = useState<"tren" | "kelas">("tren");
   const [tingkatFilter, setTingkatFilter] = useState<string>("ALL");
+  const [classPage, setClassPage] = useState<number>(1);
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
   const [hoveredBarDate, setHoveredBarDate] = useState<string | null>(null);
 
@@ -141,7 +146,13 @@ export default function DashboardAnalyticsCharts({
   const dailyTrend = useMemo(() => {
     const map = new Map<
       string,
-      { date: string; tepat: number; telat: number; lain: number; total: number }
+      {
+        date: string;
+        tepat: number;
+        telat: number;
+        lain: number;
+        total: number;
+      }
     >();
     for (const row of riwayatHarian) {
       const key = extractDateKey(row.waktu);
@@ -232,6 +243,21 @@ export default function DashboardAnalyticsCharts({
     return classBreakdown.filter((c) => c.tingkat === tingkatFilter);
   }, [classBreakdown, tingkatFilter]);
 
+  const totalClassPages = Math.max(
+    1,
+    Math.ceil(visibleClasses.length / CLASSES_PER_PAGE),
+  );
+  const safeClassPage = Math.min(classPage, totalClassPages);
+  const paginatedClasses = useMemo(() => {
+    const start = (safeClassPage - 1) * CLASSES_PER_PAGE;
+    return visibleClasses.slice(start, start + CLASSES_PER_PAGE);
+  }, [visibleClasses, safeClassPage]);
+
+  const handleSelectTingkat = (nextTingkat: string) => {
+    setTingkatFilter(nextTingkat);
+    setClassPage(1);
+  };
+
   const activeBar =
     dailyTrend.find((d) => d.date === hoveredBarDate) ||
     dailyTrend[dailyTrend.length - 1] ||
@@ -242,12 +268,21 @@ export default function DashboardAnalyticsCharts({
       aria-label="Visualisasi data kehadiran"
       className="rounded-[22px] border border-white/95 bg-white shadow-[0_12px_32px_rgba(37,99,235,0.065),0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden"
     >
-      {/* Header Terpadu + Ringkasan Total Siswa & Kunjungan Perpus (Tanpa Duplikasi KPI) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5 border-b border-slate-100/80">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Header Terpadu + Ringkasan Total Siswa & Kunjungan Perpus + Tombol Perkecil (Arrow Down) */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5 ${
+          isExpanded ? "border-b border-slate-100/80" : ""
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setIsExpanded((prev) => !prev)}
+          aria-expanded={isExpanded}
+          className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer focus:outline-none"
+        >
           <BarChartDuotoneIcon className="w-5 h-5 shrink-0" />
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-[15px] font-extrabold tracking-tight text-[#172554] truncate">
+            <h2 className="text-sm sm:text-[15px] font-extrabold tracking-tight text-[#172554] group-hover:text-[#2563EB] transition-colors truncate">
               Visualisasi Kehadiran
             </h2>
             {periodeLabel && (
@@ -256,9 +291,16 @@ export default function DashboardAnalyticsCharts({
               </p>
             )}
           </div>
-        </div>
+        </button>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!isExpanded && totalTercatat > 0 && (
+            <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#E9FBF2] px-3 py-1.5 text-xs font-bold text-emerald-700 tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span>{ketepatanPct}% Tepat Waktu</span>
+            </div>
+          )}
+
           <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF5FF] px-3 py-1.5 text-xs font-bold text-[#172554] tabular-nums">
             <UsersDuotoneIcon className="w-4 h-4 shrink-0" />
             <span className="text-[#172554]/70 font-semibold">Siswa</span>
@@ -276,12 +318,36 @@ export default function DashboardAnalyticsCharts({
               </span>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setIsExpanded((prev) => !prev)}
+            aria-expanded={isExpanded}
+            aria-label={
+              isExpanded
+                ? "Perkecil visualisasi kehadiran"
+                : "Tampilkan visualisasi kehadiran"
+            }
+            title={
+              isExpanded
+                ? "Perkecil visualisasi kehadiran"
+                : "Tampilkan visualisasi kehadiran"
+            }
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#DCE7FB] bg-[#F5F9FF] text-[#172554] hover:bg-[#EAF2FF] hover:text-[#2563EB] transition-colors cursor-pointer shrink-0"
+          >
+            <ChevronDown
+              className={`h-4 w-4 transition-transform duration-200 ${
+                isExpanded ? "rotate-180" : ""
+              }`}
+            />
+          </button>
         </div>
       </div>
 
+      {isExpanded && (
       <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-100/90">
         {/* KIRI (5/12): Donut Komposisi Kehadiran + 4 Kartu Statistik Pastel */}
-        <div className="lg:col-span-5 p-4 sm:p-5 flex flex-col justify-between gap-4">
+        <div className="lg:col-span-5 p-4 sm:p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
               Komposisi Kehadiran
@@ -291,7 +357,7 @@ export default function DashboardAnalyticsCharts({
             </span>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center gap-5">
+          <div className="flex-1 flex flex-col sm:flex-row items-center gap-5">
             {/* SVG Donut Ring */}
             <div className="relative h-32 w-32 shrink-0 flex items-center justify-center">
               <svg
@@ -354,7 +420,9 @@ export default function DashboardAnalyticsCharts({
                     onMouseEnter={() => setHoveredSegment(seg.key)}
                     onMouseLeave={() => setHoveredSegment(null)}
                     className={`rounded-2xl px-3.5 py-2.5 text-left transition-all cursor-default ${seg.softBg} ${
-                      isActive ? "ring-2 ring-[#2563EB]/25 -translate-y-0.5" : ""
+                      isActive
+                        ? "ring-2 ring-[#2563EB]/25 -translate-y-0.5"
+                        : ""
                     }`}
                   >
                     <div className="flex items-center gap-1.5">
@@ -384,7 +452,7 @@ export default function DashboardAnalyticsCharts({
         </div>
 
         {/* KANAN (7/12): Tren Harian / Perbandingan Per Kelas */}
-        <div className="lg:col-span-7 p-4 sm:p-5 flex flex-col justify-between gap-3.5 min-w-0">
+        <div className="lg:col-span-7 p-4 sm:p-5 flex flex-col gap-3.5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
@@ -546,46 +614,82 @@ export default function DashboardAnalyticsCharts({
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {/* Filter Tingkat Ringkas agar bebas scroll dalam kotak */}
-              {availableTingkat.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setTingkatFilter("ALL")}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
-                      tingkatFilter === "ALL"
-                        ? "bg-[#172554] text-white"
-                        : "bg-[#F4F8FF] text-[#172554]/75 hover:bg-[#EAF2FF]"
-                    }`}
-                  >
-                    Semua ({classBreakdown.length})
-                  </button>
-                  {availableTingkat.map((t) => {
-                    const count = classBreakdown.filter(
-                      (c) => c.tingkat === t,
-                    ).length;
-                    return (
+            <div className="space-y-2.5">
+              {/* Baris Filter Tingkat + Paginasi Ringkas agar tinggi selalu selaras dengan Komposisi Kehadiran */}
+              {(availableTingkat.length > 1 || totalClassPages > 1) && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {availableTingkat.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTingkat("ALL")}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                            tingkatFilter === "ALL"
+                              ? "bg-[#172554] text-white"
+                              : "bg-[#F4F8FF] text-[#172554]/75 hover:bg-[#EAF2FF]"
+                          }`}
+                        >
+                          Semua ({classBreakdown.length})
+                        </button>
+                        {availableTingkat.map((t) => {
+                          const count = classBreakdown.filter(
+                            (c) => c.tingkat === t,
+                          ).length;
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              onClick={() => handleSelectTingkat(t)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                                tingkatFilter === t
+                                  ? "bg-[#2563EB] text-white"
+                                  : "bg-[#F4F8FF] text-[#172554]/75 hover:bg-[#EAF2FF]"
+                              }`}
+                            >
+                              {t} ({count})
+                            </button>
+                          );
+                        })}
+                      </>
+                    )}
+                  </div>
+
+                  {totalClassPages > 1 && (
+                    <div className="inline-flex items-center gap-1 shrink-0 rounded-full bg-[#F4F8FF] px-1.5 py-0.5 text-[11px] font-bold text-[#172554] tabular-nums">
                       <button
-                        key={t}
                         type="button"
-                        onClick={() => setTingkatFilter(t)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
-                          tingkatFilter === t
-                            ? "bg-[#2563EB] text-white"
-                            : "bg-[#F4F8FF] text-[#172554]/75 hover:bg-[#EAF2FF]"
-                        }`}
+                        onClick={() =>
+                          setClassPage((p) => Math.max(1, p - 1))
+                        }
+                        disabled={safeClassPage <= 1}
+                        aria-label="Halaman kelas sebelumnya"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[#DCEAFE] disabled:opacity-35 disabled:hover:bg-transparent transition-colors cursor-pointer disabled:cursor-not-allowed"
                       >
-                        Kelas {t} ({count})
+                        <ChevronLeft className="h-3.5 w-3.5" />
                       </button>
-                    );
-                  })}
+                      <span className="px-1">
+                        {safeClassPage}/{totalClassPages}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setClassPage((p) => Math.min(totalClassPages, p + 1))
+                        }
+                        disabled={safeClassPage >= totalClassPages}
+                        aria-label="Halaman kelas berikutnya"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[#DCEAFE] disabled:opacity-35 disabled:hover:bg-transparent transition-colors cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Grid 2 Kolom Rapi Tanpa Inner Scrollbar */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
-                {visibleClasses.map((cls) => {
+              {/* Grid 2x2 Seimbang Tanpa Inner Scrollbar (4 kelas per halaman) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3.5 gap-y-2.5">
+                {paginatedClasses.map((cls) => {
                   const tepatPct =
                     cls.total > 0 ? (cls.tepat / cls.total) * 100 : 0;
                   const telatPct =
@@ -649,6 +753,7 @@ export default function DashboardAnalyticsCharts({
           )}
         </div>
       </div>
+      )}
     </section>
   );
 }

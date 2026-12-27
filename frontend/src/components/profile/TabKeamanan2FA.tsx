@@ -143,7 +143,7 @@ export default function TabKeamanan2FA({
 
   const handleCopySecret = () => {
     if (twoFactorSetup?.secret) {
-      navigator.clipboard.writeText(twoFactorSetup.secret);
+      void navigator.clipboard.writeText(twoFactorSetup.secret);
       setCopiedSecret(true);
       setTimeout(() => setCopiedSecret(false), 2000);
     }
@@ -245,11 +245,15 @@ export default function TabKeamanan2FA({
 
           {/* Kunci Rahasia Manual */}
           <div className="space-y-1">
-            <label className="block text-[11px] font-bold text-slate-600 text-center">
+            <label
+              htmlFor="twofa-manual-secret"
+              className="block text-[11px] font-bold text-slate-600 text-center"
+            >
               Atau masukkan kunci rahasia ini secara manual
             </label>
             <div className="flex items-center gap-2 max-w-xs mx-auto">
               <input
+                id="twofa-manual-secret"
                 type="text"
                 readOnly
                 value={twoFactorSetup.secret}
@@ -273,10 +277,14 @@ export default function TabKeamanan2FA({
           {/* Form Konfirmasi Kode OTP */}
           <form onSubmit={handleVerifyAndEnable2FA} className="space-y-3 pt-2">
             <div>
-              <label className="block text-xs font-bold text-slate-700 text-center mb-1.5">
+              <label
+                htmlFor="twofa-verify-code"
+                className="block text-xs font-bold text-slate-700 text-center mb-1.5"
+              >
                 Masukkan 6 Digit Kode dari Aplikasi Authenticator
               </label>
               <input
+                id="twofa-verify-code"
                 type="text"
                 inputMode="numeric"
                 maxLength={6}

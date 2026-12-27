@@ -136,24 +136,33 @@ html.kiosk-fullscreen body {
   animation: shimmer 1.4s ease-in-out infinite;
 }
 
-/* Umpan balik sentuh: elemen menekan saat disentuh */
-@utility press {
-  transition: transform 150ms var(--ease-out-expo);
-  &:active {
+/* Umpan balik sentuh, hover lift, dan scrollbar tersembunyi */
+@layer utilities {
+  .press {
+    transition: transform 150ms var(--ease-out-expo);
+  }
+  .press:active {
     transform: scale(0.97);
   }
-}
 
-/* Hover hanya di perangkat dengan kursor mouse */
-@utility card-lift {
-  transition:
-    transform 200ms var(--ease-out-expo),
-    box-shadow 200ms;
+  .card-lift {
+    transition:
+      transform 200ms var(--ease-out-expo),
+      box-shadow 200ms;
+  }
   @media (hover: hover) {
-    &:hover {
+    .card-lift:hover {
       transform: translateY(-2px);
       box-shadow: 0 12px 28px -12px rgb(15 23 42 / 0.18);
     }
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 }
 
@@ -165,15 +174,6 @@ html.kiosk-fullscreen body {
 
 @utility animate-shake {
   animation: shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
-}
-
-/* Sembunyikan scrollbar namun tetap mempertahankan fungsi scroll */
-@utility no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-  &::-webkit-scrollbar {
-    display: none;
-  }
 }
 
 /* Optimalisasi Input Mobile: Mencegah iOS Safari auto-zoom paksa saat fokus pada input */

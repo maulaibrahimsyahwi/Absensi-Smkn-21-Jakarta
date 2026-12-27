@@ -17,11 +17,11 @@ export function useWakeLock(enabled = true) {
         /* ditolak browser */
       }
     };
-    acquire();
+    void acquire();
     document.addEventListener("visibilitychange", acquire);
     return () => {
       document.removeEventListener("visibilitychange", acquire);
-      lock?.release().catch(() => {});
+      void lock?.release().catch(() => {});
     };
   }, [enabled]);
 }

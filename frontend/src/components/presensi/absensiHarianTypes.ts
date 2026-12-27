@@ -1,6 +1,15 @@
+export type AttendanceErrorType =
+  | "outside_school"
+  | "location"
+  | "time_tampered"
+  | "face_mismatch"
+  | "network"
+  | "general";
+
 export interface AttendanceResult {
   success: boolean;
   message: string;
+  errorType?: AttendanceErrorType;
   is_flagged_proxy?: boolean;
   proxy_note?: string;
   is_medical_exempt?: boolean;

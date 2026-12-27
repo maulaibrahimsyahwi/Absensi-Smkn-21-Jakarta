@@ -166,7 +166,7 @@ export function OneTimeCode({
   onChange: propOnChange,
   onComplete,
   className = "",
-  autoFocus = false,
+  autoFocus: _autoFocus = false,
   disabled = false,
 }: OneTimeCodeProps = {}) {
   const n = length === 4 ? 4 : 6;
@@ -451,7 +451,6 @@ export function OneTimeCode({
           maxLength={n}
           aria-label={phase === "ok" ? "Verified. Press to enter a new code" : `${n}-digit code`}
           spellCheck={false}
-          autoFocus={autoFocus}
           disabled={disabled}
         />
       </div>

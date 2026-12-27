@@ -209,7 +209,7 @@ export default function BukuPelanggaranTab({
   };
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, [
     kelasFilter,
     tanggalFilter,
@@ -221,7 +221,7 @@ export default function BukuPelanggaranTab({
 
   // Sinkronisasi realtime otomatis
   useRealtimeSubscription(["pelanggaran", "siswa"], () => {
-    fetchData();
+    void fetchData();
   });
 
   // Handle Export Direct dari Tab Buku Pelanggaran
@@ -275,7 +275,7 @@ export default function BukuPelanggaranTab({
           message: res.data.message || "Catatan pelanggaran berhasil dihapus.",
         });
         setDeleteConfirmItem(null);
-        fetchData();
+        void fetchData();
       } else {
         setNotification({
           type: "error",
@@ -1300,6 +1300,12 @@ export default function BukuPelanggaranTab({
             kelas: spModalSiswa.kelas,
           }}
           totalPoin={spModalSiswa.poin_bersih ?? spModalSiswa.total_poin ?? 0}
+          pelanggaranList={records.filter(
+            (r) =>
+              r.nis === spModalSiswa.nis &&
+              Number(r.poin || 0) > 0 &&
+              String(r.kategori || "").toLowerCase() !== "prestasi",
+          )}
           statusPembinaan={
             getStatusPembinaan(
               spModalSiswa.poin_bersih ?? spModalSiswa.total_poin ?? 0,

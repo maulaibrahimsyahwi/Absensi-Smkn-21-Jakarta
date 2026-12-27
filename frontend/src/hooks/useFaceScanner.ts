@@ -429,11 +429,11 @@ export function useLivenessDetector({
       }
     };
 
-    runLoop();
+    void runLoop();
 
     const handleVisibilityChange = () => {
       if (!document.hidden && isActiveRef.current && !isLiveVerifiedRef.current) {
-        runLoop();
+        void runLoop();
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
