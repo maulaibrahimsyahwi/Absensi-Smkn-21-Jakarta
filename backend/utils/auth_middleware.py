@@ -172,11 +172,11 @@ def token_required(f):
                 'error_code': 'INVALID_TOKEN',
                 'message': 'Token autentikasi tidak valid atau telah dirusak.'
             }), 401
-        except Exception as e:
+        except Exception:
             return jsonify({
                 'status': 'error',
                 'error_code': 'TOKEN_ERROR',
-                'message': f'Gagal memverifikasi token: {str(e)}'
+                'message': 'Gagal memverifikasi token autentikasi. Silakan login ulang.'
             }), 401
 
         # ================= REAL-TIME ACCOUNT & SESSION CACHE VERIFICATION =================

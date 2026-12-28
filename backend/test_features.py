@@ -41,7 +41,7 @@ def run_tests():
         res_setup = client.post('/api/auth/2fa/setup', json={'id': 1, 'role': 'admin'}, headers=admin_headers)
         assert res_setup.status_code == 200 and res_setup.get_json()['success']
         admin_secret = res_setup.get_json()['secret']
-        print("[OK] 2FA Setup initiated, secret:", admin_secret)
+        print("[OK] 2FA Setup initiated (secret diterima)")
 
         # Enable with valid token
         valid_code = get_totp_token(admin_secret)

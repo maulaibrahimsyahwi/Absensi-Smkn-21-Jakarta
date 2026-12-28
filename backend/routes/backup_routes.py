@@ -1,6 +1,11 @@
 import os
-import re
+import logging
 from flask import Blueprint, jsonify, send_from_directory, request
+
+logger = logging.getLogger(__name__)
+
+_ALLOWED_BACKUP_DOWNLOAD_EXTS = frozenset({'.json', '.zip', '.sql', '.db', '.gz'})
+_SAFE_BACKUP_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
 from utils.auth_middleware import token_required, role_required
 from utils.backup_utils import (
     create_db_backup,
@@ -142,19 +147,33 @@ def download_backup(filename):
     """
     Fitur Khusus Admin: Mengunduh berkas cadangan database PostgreSQL secara aman untuk off-site storage.
     """
-    # Sanitasi nama berkas ketat dan verifikasi batas direktori (mencegah Path Traversal & Filesystem Oracle)
-    safe_filename = os.path.basename(filename or '')
+    # Sanitasi nama berkas ketat dan verifikasi terhadap berkas aktual di BACKUP_DIR (anti Path Traversal & ReDoS)
+    raw_name = filename or ''
+    safe_filename = os.path.basename(raw_name)
+    stem, ext = os.path.splitext(safe_filename)
     if (
         not safe_filename
-        or safe_filename != filename
+        or len(safe_filename) > 180
+        or safe_filename != raw_name
         or '..' in safe_filename
-        or not re.fullmatch(r'[A-Za-z0-9._-]+\.(?:json|zip|sql|db|gz)', safe_filename, re.IGNORECASE)
+        or not stem
+        or ext.lower() not in _ALLOWED_BACKUP_DOWNLOAD_EXTS
+        or not all(c in _SAFE_BACKUP_CHARS for c in safe_filename)
     ):
         return jsonify({"success": False, "message": "Berkas cadangan tidak ditemukan."}), 404
 
     real_backup_dir = os.path.realpath(BACKUP_DIR)
-    real_filepath = os.path.realpath(os.path.join(real_backup_dir, safe_filename))
-    if os.path.commonpath([real_backup_dir, real_filepath]) != real_backup_dir or not os.path.isfile(real_filepath):
+    try:
+        entries = os.listdir(real_backup_dir)
+    except OSError:
+        return jsonify({"success": False, "message": "Berkas cadangan tidak ditemukan."}), 404
+
+    matched_name = next((entry for entry in entries if entry == safe_filename), None)
+    if not matched_name:
+        return jsonify({"success": False, "message": "Berkas cadangan tidak ditemukan."}), 404
+
+    real_filepath = os.path.normpath(os.path.realpath(os.path.join(real_backup_dir, matched_name)))
+    if not real_filepath.startswith(real_backup_dir + os.sep) or not os.path.isfile(real_filepath):
         return jsonify({"success": False, "message": "Berkas cadangan tidak ditemukan."}), 404
 
     current_u = getattr(request, 'current_user', {})
@@ -164,11 +183,11 @@ def download_backup(filename):
         user_name=current_u.get('identifier', 'Admin'),
         action='DOWNLOAD_BACKUP',
         target_type='Database',
-        target_id=safe_filename,
-        keterangan=f"Mengunduh berkas cadangan database {safe_filename} untuk arsip off-site"
+        target_id=matched_name,
+        keterangan=f"Mengunduh berkas cadangan database {matched_name} untuk arsip off-site"
     )
 
-    resp = send_from_directory(real_backup_dir, safe_filename, as_attachment=True)
+    resp = send_from_directory(real_backup_dir, matched_name, as_attachment=True)
     resp.headers['X-Content-Type-Options'] = 'nosniff'
     resp.headers['Cache-Control'] = 'private, no-cache, no-store, must-revalidate'
     return resp
@@ -396,7 +415,8 @@ def run_storage_cleanup():
                 conn.execute(db.text("VACUUM ANALYZE siswa;"))
             cleaned_actions.append("Optimasi basis data PostgreSQL (VACUUM ANALYZE) selesai")
         except Exception as e:
-            cleaned_actions.append(f"VACUUM ANALYZE dilewati ({str(e)})")
+            logger.warning("VACUUM ANALYZE dilewati karena kendala internal: %s", e)
+            cleaned_actions.append("VACUUM ANALYZE dilewati karena kendala sementara pada server")
 
     current_u = getattr(request, 'current_user', {})
     record_audit_log(

@@ -612,7 +612,7 @@ def verify_face(base64_image, known_encodings_list, siswa_ids, twin_groups=None)
         print("Error verify_face:", e)
         return {
             "success": False,
-            "message": f"Terjadi kesalahan saat mencocokkan wajah: {str(e)}"
+            "message": "Terjadi kesalahan internal saat mencocokkan wajah. Silakan coba lagi."
         }
 
 
@@ -855,5 +855,5 @@ def analyze_liveness(base64_image, baseline_open=None, sharp_baseline=None):
         }
     except Exception as e:
         print("Error analyze_liveness:", e)
-        return {"face_detected": False, "eye_state": "UNKNOWN", "openness_score": 0.0, "error": str(e)}
+        return {"face_detected": False, "eye_state": "UNKNOWN", "openness_score": 0.0, "error": "Gagal menganalisis liveness wajah."}
 

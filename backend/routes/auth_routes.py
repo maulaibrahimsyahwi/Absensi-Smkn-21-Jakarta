@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, date
 import time as time_module
 import ipaddress
 import json
+import math
 import urllib.parse
 import urllib.request
 from config import SEKOLAH_LATITUDE, SEKOLAH_LONGITUDE
@@ -20,19 +21,44 @@ auth_bp = Blueprint('auth', __name__)
 
 _REVERSE_GEO_CACHE = {}
 _IP_GEO_CACHE = {}
-_ALLOWED_GEO_HOSTS = frozenset({"nominatim.openstreetmap.org", "ipwho.is"})
+_ALLOWED_IP_CHARS = frozenset("0123456789abcdefABCDEF:.")
 
 
-def _https_get_json(url: str, timeout: float) -> dict:
-    """Ambil respons JSON hanya dari host HTTPS yang terdaftar di allowlist."""
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _ALLOWED_GEO_HOSTS:
-        raise ValueError("URL geocoding tidak termasuk dalam allowlist HTTPS.")
+def _fetch_nominatim_reverse(lat_val: float, lon_val: float, timeout: float = 1.6) -> dict:
+    """Reverse-geocode koordinat numerik tervalidasi ke Nominatim HTTPS."""
+    if not (math.isfinite(lat_val) and math.isfinite(lon_val)):
+        raise ValueError("Koordinat tidak valid.")
+    if not (-90.0 <= lat_val <= 90.0 and -180.0 <= lon_val <= 180.0):
+        raise ValueError("Koordinat di luar rentang geografis.")
+    query = urllib.parse.urlencode({
+        "format": "jsonv2",
+        "lat": f"{lat_val:.6f}",
+        "lon": f"{lon_val:.6f}",
+        "zoom": "14",
+        "accept-language": "id",
+    })
+    url = f"https://nominatim.openstreetmap.org/reverse?{query}"
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "SistemPresensiSMKN21Jakarta/1.0"},
     )
-    # Skema HTTPS dan hostname sudah divalidasi terhadap allowlist di atas
+    # Host dan skema HTTPS konstan; parameter koordinat sudah divalidasi numerik
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
+        return json.loads(resp.read().decode("utf-8", errors="ignore"))
+
+
+def _fetch_ipwho_geo(ip_obj, timeout: float = 1.4) -> dict:
+    """Ambil estimasi lokasi IP publik tervalidasi dari ipwho.is HTTPS."""
+    canonical_ip = str(ip_obj)
+    if not canonical_ip or len(canonical_ip) > 45 or not all(c in _ALLOWED_IP_CHARS for c in canonical_ip):
+        raise ValueError("Alamat IP tidak valid.")
+    safe_path = urllib.parse.quote(canonical_ip, safe=".:")
+    url = f"https://ipwho.is/{safe_path}"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "SistemPresensiSMKN21Jakarta/1.0"},
+    )
+    # Host dan skema HTTPS konstan; IP telah diparse lewat ipaddress.ip_address
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
         return json.loads(resp.read().decode("utf-8", errors="ignore"))
 
@@ -81,11 +107,7 @@ def _resolve_login_location(raw_lat, raw_lon, client_ip: str):
             return lat_val, lon_val, fallback_label
 
         try:
-            url = (
-                f"https://nominatim.openstreetmap.org/reverse?format=jsonv2"
-                f"&lat={lat_val:.6f}&lon={lon_val:.6f}&zoom=14&accept-language=id"
-            )
-            payload = _https_get_json(url, timeout=1.6)
+            payload = _fetch_nominatim_reverse(lat_val, lon_val, timeout=1.6)
             addr = payload.get("address") or {}
             area = (
                 addr.get("suburb")
@@ -126,9 +148,10 @@ def _resolve_login_location(raw_lat, raw_lon, client_ip: str):
                 or ip_obj.is_link_local
             )
             if is_public:
-                if client_ip in _IP_GEO_CACHE:
-                    return _IP_GEO_CACHE[client_ip]
-                info = _https_get_json(f"https://ipwho.is/{client_ip}", timeout=1.4)
+                canonical_ip = str(ip_obj)
+                if canonical_ip in _IP_GEO_CACHE:
+                    return _IP_GEO_CACHE[canonical_ip]
+                info = _fetch_ipwho_geo(ip_obj, timeout=1.4)
                 if info.get("success") and info.get("latitude") is not None and info.get("longitude") is not None:
                     ip_lat = float(info["latitude"])
                     ip_lon = float(info["longitude"])
@@ -137,7 +160,7 @@ def _resolve_login_location(raw_lat, raw_lon, client_ip: str):
                     res_tuple = (ip_lat, ip_lon, loc_str[:160])
                     if len(_IP_GEO_CACHE) > 300:
                         _IP_GEO_CACHE.clear()
-                    _IP_GEO_CACHE[client_ip] = res_tuple
+                    _IP_GEO_CACHE[canonical_ip] = res_tuple
                     return res_tuple
         except Exception:
             pass

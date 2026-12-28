@@ -6,6 +6,7 @@ from utils.auth_middleware import token_required, role_required
 from utils.helpers import is_kelas_pjj, get_holiday_status, is_school_day, invalidate_school_config_cache
 from utils.realtime_bus import notify_data_changed
 from utils.audit_trail import record_audit_log
+from utils.response_utils import api_internal_error
 
 pjj_bp = Blueprint('pjj', __name__)
 
@@ -67,7 +68,7 @@ def get_pjj_status():
             "data": data
         })
     except Exception as e:
-        return jsonify({"success": False, "message": f"Gagal mengambil status PJJ: {e}"}), 500
+        return api_internal_error(e, "Gagal mengambil status PJJ. Silakan coba lagi.")
 
 
 @pjj_bp.route('/api/pjj/cek_siswa', methods=['GET'])
@@ -248,5 +249,5 @@ def update_pjj_settings():
         })
     except Exception as e:
         db.session.rollback()
-        return jsonify({"success": False, "message": f"Gagal menyimpan pengaturan PJJ: {e}"}), 500
+        return api_internal_error(e, "Gagal menyimpan pengaturan PJJ. Silakan coba lagi.")
 

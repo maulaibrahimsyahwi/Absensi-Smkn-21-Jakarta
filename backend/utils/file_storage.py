@@ -30,10 +30,33 @@ DANGEROUS_PDF_PATTERNS = re.compile(
     re.IGNORECASE
 )
 _PDF_HEX_ESCAPE_RE = re.compile(rb'#([0-9a-fA-F]{2})')
-_PDF_STREAM_RE = re.compile(rb'stream\r?\n(.*?)\r?\nendstream', re.DOTALL)
 MAX_PDF_DECOMPRESSED_SCAN_BYTES = 16 * 1024 * 1024  # Batas scan stream terkompresi (anti zip-bomb PDF)
 
 MAX_IMAGE_DIMENSION = 4096  # Cegah Image Decompression Bomb (Pixel Flood)
+
+
+def _iter_pdf_streams(file_bytes: bytes):
+    """Ekstrak blok stream..endstream PDF secara linear O(n) tanpa regex backtracking."""
+    pos = 0
+    total = len(file_bytes)
+    while pos < total:
+        s_idx = file_bytes.find(b'stream', pos)
+        if s_idx == -1:
+            break
+        start = s_idx + 6
+        if start < total and file_bytes[start:start + 2] == b'\r\n':
+            start += 2
+        elif start < total and file_bytes[start:start + 1] == b'\n':
+            start += 1
+        else:
+            pos = start
+            continue
+        e_idx = file_bytes.find(b'endstream', start)
+        if e_idx == -1:
+            break
+        chunk = file_bytes[start:e_idx].rstrip(b'\r\n')
+        yield chunk
+        pos = e_idx + 9
 
 
 def _decode_pdf_name_escapes(raw: bytes) -> bytes:
@@ -56,8 +79,7 @@ def is_safe_pdf_bytes(file_bytes: bytes) -> bool:
         return False
 
     total_decompressed = 0
-    for m in _PDF_STREAM_RE.finditer(file_bytes):
-        chunk = m.group(1)
+    for chunk in _iter_pdf_streams(file_bytes):
         if not chunk or len(chunk) > 8 * 1024 * 1024:
             continue
         try:

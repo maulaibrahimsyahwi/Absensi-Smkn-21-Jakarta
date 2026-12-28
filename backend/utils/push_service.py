@@ -109,7 +109,9 @@ def validate_push_endpoint(endpoint: str) -> tuple[bool, str]:
         for info in addr_infos:
             resolved_ip = info[4][0]
             if not _is_global_ip(resolved_ip):
-                logger.warning(f"[SECURITY] Push endpoint '{host}' meresolusi ke IP non-publik: {resolved_ip}")
+                safe_host = str(host).replace("\r", "").replace("\n", "")[:120]
+                safe_ip = str(resolved_ip).replace("\r", "").replace("\n", "")[:64]
+                logger.warning("[SECURITY] Push endpoint '%s' meresolusi ke IP non-publik: %s", safe_host, safe_ip)
                 return False, "Endpoint Web Push mengarah ke alamat jaringan yang tidak diizinkan."
     except socket.gaierror:
         # Jika lingkungan offline/test tanpa DNS keluar, allowlist domain resmi tetap menjadi pembatas utama

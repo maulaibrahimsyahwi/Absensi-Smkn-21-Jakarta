@@ -1,21 +1,24 @@
 import os
-import re
 import json
 import glob
+import logging
 import zipfile
 import shutil
 from datetime import datetime, date, timedelta
 from config import BASE_DIR, now_wib
 
+logger = logging.getLogger(__name__)
+
 BACKUP_DIR = os.path.join(BASE_DIR, 'backups')
 os.makedirs(BACKUP_DIR, exist_ok=True)
 
-_SAFE_BACKUP_FILENAME_RE = re.compile(r'^[A-Za-z0-9._-]+\.(?:json|zip)$', re.IGNORECASE)
+_ALLOWED_BACKUP_EXTS = frozenset({'.json', '.zip'})
+_SAFE_BACKUP_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
 
 
 def _resolve_safe_backup_path(backup_target):
     """
-    Validasi dan resolusi path berkas cadangan secara ketat agar selalu berada di dalam BACKUP_DIR.
+    Validasi dan resolusi path berkas cadangan secara ketat terhadap daftar berkas aktual di BACKUP_DIR.
     Mencegah Path Traversal dan Filesystem Oracle dari argumen CLI maupun unggahan API.
     """
     if not backup_target or not isinstance(backup_target, str):
@@ -25,12 +28,28 @@ def _resolve_safe_backup_path(backup_target):
         return None
 
     safe_name = os.path.basename(raw_target)
-    if '..' in safe_name or not _SAFE_BACKUP_FILENAME_RE.fullmatch(safe_name):
+    stem, ext = os.path.splitext(safe_name)
+    if (
+        not safe_name
+        or len(safe_name) > 180
+        or '..' in safe_name
+        or not stem
+        or ext.lower() not in _ALLOWED_BACKUP_EXTS
+        or not all(c in _SAFE_BACKUP_CHARS for c in safe_name)
+    ):
         return None
 
     allowed_dir = os.path.realpath(BACKUP_DIR)
-    candidate = os.path.realpath(os.path.join(allowed_dir, safe_name))
-    if os.path.commonpath([allowed_dir, candidate]) != allowed_dir:
+    try:
+        entries = os.listdir(allowed_dir)
+    except OSError:
+        return None
+    matched_name = next((entry for entry in entries if entry == safe_name), None)
+    if not matched_name:
+        return None
+
+    candidate = os.path.normpath(os.path.realpath(os.path.join(allowed_dir, matched_name)))
+    if not candidate.startswith(allowed_dir + os.sep):
         return None
 
     # Jika pemanggil memberikan path absolut, pastikan path tersebut menunjuk berkas yang sama di dalam BACKUP_DIR
@@ -199,9 +218,10 @@ def create_db_backup(max_keep=30):
             "message": f"Snapshot cadangan PostgreSQL berhasil dibuat ({file_size_kb} KB, {total_rows} rekaman)."
         }
     except Exception as e:
+        logger.error("Gagal membuat cadangan database: %s", e, exc_info=True)
         return {
             "success": False,
-            "message": f"Gagal membuat cadangan database: {str(e)}"
+            "message": "Gagal membuat cadangan database. Silakan periksa log server."
         }
 
 
@@ -245,9 +265,10 @@ def create_full_archive_backup(max_keep=10):
             "message": f"Arsip sistem penuh (Database + Uploads) berhasil dibuat ({file_size_kb} KB)."
         }
     except Exception as e:
+        logger.error("Gagal membuat arsip sistem penuh: %s", e, exc_info=True)
         return {
             "success": False,
-            "message": f"Gagal membuat arsip sistem penuh: {str(e)}"
+            "message": "Gagal membuat arsip sistem penuh. Silakan periksa log server."
         }
 
 
@@ -264,11 +285,12 @@ def restore_db_from_backup(backup_target, mode='replace'):
     from utils.helpers import invalidate_face_cache
 
     try:
+        allowed_backup_dir = os.path.realpath(BACKUP_DIR)
         filepath = _resolve_safe_backup_path(backup_target)
-        if not filepath or not os.path.isfile(filepath):
+        if not filepath or not filepath.startswith(allowed_backup_dir + os.sep) or not os.path.isfile(filepath):
             return {
                 "success": False,
-                "message": f"Berkas cadangan '{os.path.basename(str(backup_target or ''))}' tidak ditemukan atau tidak valid."
+                "message": "Berkas cadangan tidak ditemukan atau tidak valid."
             }
 
         extracted_uploads = 0
@@ -454,9 +476,10 @@ def restore_db_from_backup(backup_target, mode='replace'):
 
     except Exception as e:
         db.session.rollback()
+        logger.error("Gagal memulihkan database: %s", e, exc_info=True)
         return {
             "success": False,
-            "message": f"Gagal memulihkan database: {str(e)}"
+            "message": "Gagal memulihkan database. Pastikan format berkas cadangan valid dan periksa log server."
         }
 
 
@@ -485,9 +508,10 @@ def list_db_backups():
             "backups": items
         }
     except Exception as e:
+        logger.error("Gagal membaca riwayat cadangan: %s", e, exc_info=True)
         return {
             "success": False,
-            "message": f"Gagal membaca riwayat cadangan: {str(e)}",
+            "message": "Gagal membaca riwayat cadangan. Silakan coba lagi.",
             "backups": []
         }
 

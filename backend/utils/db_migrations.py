@@ -242,8 +242,7 @@ def seed_default_staff():
         )
         db.session.add(admin_user)
         db.session.commit()
-        print(f"[SECURITY ALERT] Akun admin baru dibuat dengan username: admin, password: {init_pass}")
-        print("[SECURITY ALERT] Wajib segera login dan ganti password!")
+        print("[SECURITY ALERT] Akun admin baru dibuat (username: admin). Gunakan INITIAL_ADMIN_PASSWORD dan segera ganti password setelah login.")
     else:
         print("[INIT] Database PostgreSQL dan akun staf siap.")
 
@@ -258,8 +257,7 @@ def seed_default_staff():
         )
         db.session.add(perpus_user)
         db.session.commit()
-        print(f"[SECURITY ALERT] Akun perpustakaan baru dibuat dengan username: petugas_perpus, password: {init_perpus_pass}")
-        print("[SECURITY ALERT] Wajib segera login dan ganti password akun petugas_perpus!")
+        print("[SECURITY ALERT] Akun perpustakaan baru dibuat (username: petugas_perpus). Gunakan INITIAL_PERPUS_PASSWORD dan segera ganti password setelah login.")
 
 
 def seed_default_schedule():

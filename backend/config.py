@@ -41,8 +41,30 @@ if _raw_db_url.startswith('postgresql://') and '+pg8000' not in _raw_db_url and 
 
 # Jika menggunakan Supabase Pooler pada port 5432 (Session Mode max 15 klien),
 # alihkan otomatis ke port 6543 (Transaction Mode) agar anti-freeze dan mendukung ribuan request konkuren
-if 'pooler.supabase.com:5432' in _raw_db_url:
-    _raw_db_url = _raw_db_url.replace('pooler.supabase.com:5432', 'pooler.supabase.com:6543')
+from urllib.parse import urlsplit as _urlsplit, urlunsplit as _urlunsplit
+try:
+    _parsed_db = _urlsplit(_raw_db_url)
+    _db_host = (_parsed_db.hostname or "").lower()
+    if (
+        (_db_host == "pooler.supabase.com" or _db_host.endswith(".pooler.supabase.com"))
+        and _parsed_db.port == 5432
+    ):
+        _userinfo = ""
+        if _parsed_db.username is not None:
+            _userinfo = _parsed_db.username
+            if _parsed_db.password is not None:
+                _userinfo += f":{_parsed_db.password}"
+            _userinfo += "@"
+        _new_netloc = f"{_userinfo}{_parsed_db.hostname}:6543"
+        _raw_db_url = _urlunsplit((
+            _parsed_db.scheme,
+            _new_netloc,
+            _parsed_db.path,
+            _parsed_db.query,
+            _parsed_db.fragment,
+        ))
+except ValueError:
+    pass
 
 # Larang keras penggunaan SQLite di seluruh level aplikasi
 if 'sqlite' in _raw_db_url.lower():

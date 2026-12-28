@@ -1,5 +1,8 @@
 from datetime import datetime, date, time, timedelta
+import logging
 from utils.response_utils import api_internal_error
+
+logger = logging.getLogger(__name__)
 import calendar
 from flask import Blueprint, request, jsonify
 from sqlalchemy import extract
@@ -775,7 +778,8 @@ def execute_daily_alpa_generation():
         return True, f"Berhasil mencatat status Alpa untuk {created_count} siswa aktif yang tidak hadir hari ini.", created_count
     except Exception as e:
         db.session.rollback()
-        return False, str(e), 0
+        logger.error("Gagal memproses pencatatan Alpa harian: %s", e, exc_info=True)
+        return False, "Gagal memproses pencatatan Alpa harian. Silakan coba lagi.", 0
 
 
 @rekap_bp.route('/api/rekap/generate_alpa_today', methods=['POST'])

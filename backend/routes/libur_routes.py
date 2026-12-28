@@ -712,7 +712,11 @@ def count_pdf_pages(filepath):
     Menghitung jumlah halaman pada berkas PDF secara efisien tanpa modul pihak ketiga berat.
     """
     try:
-        with open(filepath, 'rb') as f:
+        real_dir = os.path.realpath(UPLOAD_EDARAN_DIR)
+        real_path = os.path.normpath(os.path.realpath(filepath))
+        if not real_path.startswith(real_dir + os.sep):
+            return 1
+        with open(real_path, 'rb') as f:
             data = f.read()
         matches = re.findall(rb'/Type\s*/Page(?!s)', data)
         if matches:
@@ -817,25 +821,36 @@ def upload_surat_edaran():
     }), 200
 
 
-_SAFE_EDARAN_FILENAME_RE = re.compile(r'^[A-Za-z0-9._-]+\.(?:pdf|jpg|jpeg|png|webp)$', re.IGNORECASE)
+_ALLOWED_EDARAN_EXTS = frozenset({'.pdf', '.jpg', '.jpeg', '.png', '.webp'})
+_SAFE_FILENAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
 
 
 def _resolve_safe_edaran_path(filename):
-    """Validasi ketat nama berkas Surat Edaran dan pastikan berada di dalam UPLOAD_EDARAN_DIR."""
-    if not filename or not isinstance(filename, str):
+    """Validasi ketat nama berkas Surat Edaran terhadap daftar berkas aktual di UPLOAD_EDARAN_DIR."""
+    if not filename or not isinstance(filename, str) or len(filename) > 180:
         return None, None
     safe_name = os.path.basename(filename)
+    stem, ext = os.path.splitext(safe_name)
     if (
         safe_name != filename
         or '..' in safe_name
-        or not _SAFE_EDARAN_FILENAME_RE.fullmatch(safe_name)
+        or not stem
+        or ext.lower() not in _ALLOWED_EDARAN_EXTS
+        or not all(c in _SAFE_FILENAME_CHARS for c in safe_name)
     ):
         return None, None
     real_dir = os.path.realpath(UPLOAD_EDARAN_DIR)
-    real_path = os.path.realpath(os.path.join(real_dir, safe_name))
-    if os.path.commonpath([real_dir, real_path]) != real_dir or not os.path.isfile(real_path):
+    try:
+        entries = os.listdir(real_dir)
+    except OSError:
         return None, None
-    return safe_name, real_path
+    matched_name = next((entry for entry in entries if entry == safe_name), None)
+    if not matched_name:
+        return None, None
+    real_path = os.path.normpath(os.path.realpath(os.path.join(real_dir, matched_name)))
+    if not real_path.startswith(real_dir + os.sep) or not os.path.isfile(real_path):
+        return None, None
+    return matched_name, real_path
 
 
 @libur_bp.route('/api/hari_libur/dokumen/<path:filename>', methods=['GET'])
