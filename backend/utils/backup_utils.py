@@ -416,14 +416,15 @@ def restore_db_from_backup(backup_target, mode='replace'):
                 col_names = [c.name for c in model_cls.__table__.columns]
                 if 'id' in col_names:
                     try:
-                        sql = db.text(f"""
-                            SELECT setval(
-                                pg_get_serial_sequence('{table_name}', 'id'),
-                                COALESCE((SELECT MAX(id) FROM {table_name}), 1),
-                                (SELECT MAX(id) FROM {table_name}) IS NOT NULL
-                            );
-                        """)
-                        db.session.execute(sql)
+                        max_id = db.session.query(db.func.max(model_cls.id)).scalar()
+                        seq_val = int(max_id) if max_id is not None else 1
+                        is_called = max_id is not None
+                        db.session.execute(
+                            db.text(
+                                "SELECT setval(pg_get_serial_sequence(:tbl, 'id'), :val, :called);"
+                            ),
+                            {"tbl": table_name, "val": seq_val, "called": is_called},
+                        )
                         seq_resets += 1
                     except Exception:
                         pass

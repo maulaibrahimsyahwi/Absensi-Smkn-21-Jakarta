@@ -1,0 +1,19 @@
+title = "Gitleaks Security Configuration - SMKN 21 Jakarta"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Template env contoh, laporan QA statis, patch reproduksi bug, dan fixture pengujian terisolasi"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''^qa_mini_research/evidence/''',
+  '''^qa_mini_research/patches/''',
+  '''^qa_mini_research/tests/''',
+  '''^backend/test_.*\.py$''',
+  '''^frontend/package-lock\.json$''',
+]
+regexes = [
+  '''<REDACTED_DEV_VAPID_PRIVATE_KEY_PLACEHOLDER>''',
+  '''postgresql://postgres:password@localhost:5432/absensi_smkn21''',
+]

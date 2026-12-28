@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, date
 import time as time_module
 import ipaddress
 import json
+import urllib.parse
 import urllib.request
 from config import SEKOLAH_LATITUDE, SEKOLAH_LONGITUDE
 from utils.helpers import get_holiday_status, now_wib, calculate_distance_meters
@@ -19,6 +20,21 @@ auth_bp = Blueprint('auth', __name__)
 
 _REVERSE_GEO_CACHE = {}
 _IP_GEO_CACHE = {}
+_ALLOWED_GEO_HOSTS = frozenset({"nominatim.openstreetmap.org", "ipwho.is"})
+
+
+def _https_get_json(url: str, timeout: float) -> dict:
+    """Ambil respons JSON hanya dari host HTTPS yang terdaftar di allowlist."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _ALLOWED_GEO_HOSTS:
+        raise ValueError("URL geocoding tidak termasuk dalam allowlist HTTPS.")
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "SistemPresensiSMKN21Jakarta/1.0"},
+    )
+    # Skema HTTPS dan hostname sudah divalidasi terhadap allowlist di atas
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
+        return json.loads(resp.read().decode("utf-8", errors="ignore"))
 
 
 def _resolve_login_location(raw_lat, raw_lon, client_ip: str):
@@ -69,12 +85,7 @@ def _resolve_login_location(raw_lat, raw_lon, client_ip: str):
                 f"https://nominatim.openstreetmap.org/reverse?format=jsonv2"
                 f"&lat={lat_val:.6f}&lon={lon_val:.6f}&zoom=14&accept-language=id"
             )
-            req = urllib.request.Request(
-                url,
-                headers={"User-Agent": "SistemPresensiSMKN21Jakarta/1.0"},
-            )
-            with urllib.request.urlopen(req, timeout=1.6) as resp:
-                payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            payload = _https_get_json(url, timeout=1.6)
             addr = payload.get("address") or {}
             area = (
                 addr.get("suburb")
@@ -117,12 +128,7 @@ def _resolve_login_location(raw_lat, raw_lon, client_ip: str):
             if is_public:
                 if client_ip in _IP_GEO_CACHE:
                     return _IP_GEO_CACHE[client_ip]
-                req = urllib.request.Request(
-                    f"https://ipwho.is/{client_ip}",
-                    headers={"User-Agent": "SistemPresensiSMKN21Jakarta/1.0"},
-                )
-                with urllib.request.urlopen(req, timeout=1.4) as resp:
-                    info = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                info = _https_get_json(f"https://ipwho.is/{client_ip}", timeout=1.4)
                 if info.get("success") and info.get("latitude") is not None and info.get("longitude") is not None:
                     ip_lat = float(info["latitude"])
                     ip_lon = float(info["longitude"])

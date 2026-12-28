@@ -12,12 +12,34 @@ Dilengkapi caching memori & berkas lokal untuk performa tinggi dan fallback offl
 import os
 import json
 import logging
+import urllib.parse
 import urllib.request
 import urllib.error
 import threading
 from datetime import datetime, date, timedelta
 
 logger = logging.getLogger(__name__)
+
+_ALLOWED_HOLIDAY_HOSTS = frozenset({
+    "calendar.google.com",
+    "api-harilibur.pages.dev",
+    "api-harilibur.netlify.app",
+    "date.nager.at",
+    "api-hari-libur.vercel.app",
+})
+
+
+def _https_get_text(url: str, timeout: float = 5.0):
+    """Ambil konten teks hanya dari sumber kalender HTTPS resmi dalam allowlist."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _ALLOWED_HOLIDAY_HOSTS:
+        raise ValueError("URL sumber kalender libur tidak termasuk allowlist HTTPS.")
+    req = urllib.request.Request(url, headers={'User-Agent': 'SMKN21-Absensi/2.0 (Windows)'})
+    # Skema HTTPS dan hostname sudah divalidasi terhadap allowlist di atas
+    with urllib.request.urlopen(req, timeout=timeout) as response:  # nosec B310
+        if response.status == 200:
+            return response.read().decode('utf-8', errors='ignore')
+    return None
 
 # Direktori Cache Berkas Lokal
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -125,85 +147,82 @@ def _fetch_from_google_calendar(year: int) -> list:
     Dikelola langsung oleh tim Google secara perpetual untuk seluruh pengguna Android & Google Calendar di Indonesia.
     """
     url = "https://calendar.google.com/calendar/ical/id.indonesian%23holiday%40group.v.calendar.google.com/public/basic.ics"
-    req = urllib.request.Request(url, headers={'User-Agent': 'SMKN21-Absensi/2.0 (Windows)'})
     try:
-        with urllib.request.urlopen(req, timeout=6) as response:
-            if response.status == 200:
-                raw_content = response.read().decode('utf-8', errors='ignore')
-                
-                events = []
-                current = {}
-                for line in raw_content.splitlines():
-                    line = line.strip()
-                    if line == 'BEGIN:VEVENT':
-                        current = {}
-                    elif line == 'END:VEVENT':
-                        if 'summary' in current and 'dtstart' in current:
-                            events.append(current)
-                    elif line.startswith('SUMMARY:'):
-                        current['summary'] = _clean_text(line[8:])
-                    elif 'DTSTART' in line:
-                        parts = line.split(':')
-                        if len(parts) > 1:
-                            current['dtstart'] = parts[-1][:8]
-                    elif line.startswith('DESCRIPTION:'):
-                        current['description'] = _clean_text(line[12:].replace('\\n', ' '))
-                
-                year_str = str(year)
-                results = []
-                seen_dates = set()
+        raw_content = _https_get_text(url, timeout=6)
+        if raw_content is not None:
+            events = []
+            current = {}
+            for line in raw_content.splitlines():
+                line = line.strip()
+                if line == 'BEGIN:VEVENT':
+                    current = {}
+                elif line == 'END:VEVENT':
+                    if 'summary' in current and 'dtstart' in current:
+                        events.append(current)
+                elif line.startswith('SUMMARY:'):
+                    current['summary'] = _clean_text(line[8:])
+                elif 'DTSTART' in line:
+                    parts = line.split(':')
+                    if len(parts) > 1:
+                        current['dtstart'] = parts[-1][:8]
+                elif line.startswith('DESCRIPTION:'):
+                    current['description'] = _clean_text(line[12:].replace('\\n', ' '))
 
-                for idx, e in enumerate(events):
-                    dtstart = e.get('dtstart', '')
-                    if not dtstart.startswith(year_str) or len(dtstart) < 8:
-                        continue
-                    
-                    summary = e.get('summary', '')
-                    desc = e.get('description', '').lower()
-                    
-                    # Filter hanya tanggal merah nasional atau cuti bersama resmi
-                    is_national = (
-                        'hari libur nasional' in desc or 
-                        'cuti bersama' in summary.lower() or 
-                        'hari libur' in desc
-                    )
-                    # Kecualikan observansi/perayaan non-libur seperti Malam Tahun Baru, Malam Natal, Diwali
-                    if 'perayaan' in desc and 'cuti bersama' not in summary.lower() and 'hari libur nasional' not in desc:
-                        continue
-                    if not is_national:
-                        continue
+            year_str = str(year)
+            results = []
+            seen_dates = set()
 
-                    d_str = _normalize_date_str(dtstart)
-                    if not d_str:
-                        continue
+            for idx, e in enumerate(events):
+                dtstart = e.get('dtstart', '')
+                if not dtstart.startswith(year_str) or len(dtstart) < 8:
+                    continue
 
-                    is_cuti = 'cuti bersama' in summary.lower()
-                    kategori = "cuti_bersama" if is_cuti else "libur_nasional"
-                    
-                    key = (d_str, summary.lower())
-                    if key in seen_dates:
-                        continue
-                    seen_dates.add(key)
+                summary = e.get('summary', '')
+                desc = e.get('description', '').lower()
 
-                    results.append({
-                        "id": f"google_{d_str}_{idx}",
-                        "nama": summary,
-                        "kategori": kategori,
-                        "tanggal_mulai": d_str,
-                        "tanggal_selesai": d_str,
-                        "tipe_hari": "libur",
-                        "keterangan": f"Kalender Resmi Google (SKB 3 Menteri) - {summary}",
-                        "is_active": True,
-                        "is_builtin": True,
-                        "lampiran_surat": None,
-                        "nama_file_surat": None,
-                        "sumber": "Google Official Indonesian Calendar"
-                    })
-                
-                results.sort(key=lambda x: x['tanggal_mulai'])
-                if results:
-                    logger.info(f"Berhasil memuat {len(results)} hari libur dari Google Calendar untuk tahun {year}")
-                return results
+                # Filter hanya tanggal merah nasional atau cuti bersama resmi
+                is_national = (
+                    'hari libur nasional' in desc or
+                    'cuti bersama' in summary.lower() or
+                    'hari libur' in desc
+                )
+                # Kecualikan observansi/perayaan non-libur seperti Malam Tahun Baru, Malam Natal, Diwali
+                if 'perayaan' in desc and 'cuti bersama' not in summary.lower() and 'hari libur nasional' not in desc:
+                    continue
+                if not is_national:
+                    continue
+
+                d_str = _normalize_date_str(dtstart)
+                if not d_str:
+                    continue
+
+                is_cuti = 'cuti bersama' in summary.lower()
+                kategori = "cuti_bersama" if is_cuti else "libur_nasional"
+
+                key = (d_str, summary.lower())
+                if key in seen_dates:
+                    continue
+                seen_dates.add(key)
+
+                results.append({
+                    "id": f"google_{d_str}_{idx}",
+                    "nama": summary,
+                    "kategori": kategori,
+                    "tanggal_mulai": d_str,
+                    "tanggal_selesai": d_str,
+                    "tipe_hari": "libur",
+                    "keterangan": f"Kalender Resmi Google (SKB 3 Menteri) - {summary}",
+                    "is_active": True,
+                    "is_builtin": True,
+                    "lampiran_surat": None,
+                    "nama_file_surat": None,
+                    "sumber": "Google Official Indonesian Calendar"
+                })
+
+            results.sort(key=lambda x: x['tanggal_mulai'])
+            if results:
+                logger.info(f"Berhasil memuat {len(results)} hari libur dari Google Calendar untuk tahun {year}")
+            return results
     except Exception as e:
         logger.warning(f"Gagal mengambil hari libur dari Google Calendar untuk tahun {year}: {e}")
     return []
@@ -221,50 +240,48 @@ def _fetch_from_kresnasatya(year: int) -> list:
     ]
     for url in urls:
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'SMKN21-Absensi/2.0 (Windows)'})
-            with urllib.request.urlopen(req, timeout=5) as response:
-                if response.status == 200:
-                    raw_data = response.read().decode('utf-8')
-                    items = json.loads(raw_data)
-                    if not isinstance(items, list):
+            raw_data = _https_get_text(url, timeout=5)
+            if raw_data is not None:
+                items = json.loads(raw_data)
+                if not isinstance(items, list):
+                    continue
+
+                results = []
+                for idx, item in enumerate(items):
+                    raw_date = item.get('holiday_date', '')
+                    name = _clean_text(item.get('holiday_name', ''))
+                    is_national = item.get('is_national_holiday', True)
+
+                    # Filter hanya hari libur nasional & cuti bersama resmi
+                    if not is_national or not raw_date or not name:
                         continue
-                    
-                    results = []
-                    for idx, item in enumerate(items):
-                        raw_date = item.get('holiday_date', '')
-                        name = _clean_text(item.get('holiday_name', ''))
-                        is_national = item.get('is_national_holiday', True)
-                        
-                        # Filter hanya hari libur nasional & cuti bersama resmi
-                        if not is_national or not raw_date or not name:
-                            continue
-                        
-                        norm_date = _normalize_date_str(raw_date)
-                        if not norm_date:
-                            continue
-                        
-                        is_cuti = 'cuti bersama' in name.lower()
-                        kategori = "cuti_bersama" if is_cuti else "libur_nasional"
-                        
-                        results.append({
-                            "id": f"kresna_{norm_date}_{idx}",
-                            "nama": name,
-                            "kategori": kategori,
-                            "tanggal_mulai": norm_date,
-                            "tanggal_selesai": norm_date,
-                            "tipe_hari": "libur",
-                            "keterangan": f"Kalender Resmi kresnasatya/api-harilibur - {name}",
-                            "is_active": True,
-                            "is_builtin": True,
-                            "lampiran_surat": None,
-                            "nama_file_surat": None,
-                            "sumber": "kresnasatya/api-harilibur (GitHub 240+ Stars)"
-                        })
-                    
-                    if results:
-                        results.sort(key=lambda x: x['tanggal_mulai'])
-                        logger.info(f"Berhasil memuat {len(results)} hari libur dari kresnasatya ({url}) untuk tahun {year}")
-                        return results
+
+                    norm_date = _normalize_date_str(raw_date)
+                    if not norm_date:
+                        continue
+
+                    is_cuti = 'cuti bersama' in name.lower()
+                    kategori = "cuti_bersama" if is_cuti else "libur_nasional"
+
+                    results.append({
+                        "id": f"kresna_{norm_date}_{idx}",
+                        "nama": name,
+                        "kategori": kategori,
+                        "tanggal_mulai": norm_date,
+                        "tanggal_selesai": norm_date,
+                        "tipe_hari": "libur",
+                        "keterangan": f"Kalender Resmi kresnasatya/api-harilibur - {name}",
+                        "is_active": True,
+                        "is_builtin": True,
+                        "lampiran_surat": None,
+                        "nama_file_surat": None,
+                        "sumber": "kresnasatya/api-harilibur (GitHub 240+ Stars)"
+                    })
+
+                if results:
+                    results.sort(key=lambda x: x['tanggal_mulai'])
+                    logger.info(f"Berhasil memuat {len(results)} hari libur dari kresnasatya ({url}) untuk tahun {year}")
+                    return results
         except Exception as e:
             logger.warning(f"Percobaan API kresnasatya ({url}) gagal untuk tahun {year}: {e}")
             continue
@@ -277,43 +294,41 @@ def _fetch_from_nager_date(year: int) -> list:
     https://date.nager.at/api/v3/PublicHolidays/{year}/ID
     """
     url = f"https://date.nager.at/api/v3/PublicHolidays/{year}/ID"
-    req = urllib.request.Request(url, headers={'User-Agent': 'SMKN21-Absensi/2.0 (Windows)'})
     try:
-        with urllib.request.urlopen(req, timeout=5) as response:
-            if response.status == 200:
-                raw_data = response.read().decode('utf-8')
-                items = json.loads(raw_data)
-                if not isinstance(items, list):
-                    return []
-                
-                results = []
-                for idx, item in enumerate(items):
-                    raw_date = item.get('date', '')
-                    nama_lokal = _clean_text(item.get('localName', '') or item.get('name', ''))
-                    norm_date = _normalize_date_str(raw_date)
-                    if not norm_date or not nama_lokal:
-                        continue
-                    
-                    is_cuti = 'cuti bersama' in nama_lokal.lower()
-                    kategori = "cuti_bersama" if is_cuti else "libur_nasional"
-                    
-                    results.append({
-                        "id": f"nager_{norm_date}_{idx}",
-                        "nama": nama_lokal,
-                        "kategori": kategori,
-                        "tanggal_mulai": norm_date,
-                        "tanggal_selesai": norm_date,
-                        "tipe_hari": "libur",
-                        "keterangan": f"Kalender Resmi Internasional (Nager.Date API - {nama_lokal})",
-                        "is_active": True,
-                        "is_builtin": True,
-                        "lampiran_surat": None,
-                        "nama_file_surat": None,
-                        "sumber": "Nager.Date API (GitHub 1.500+ Stars)"
-                    })
-                if results:
-                    results.sort(key=lambda x: x['tanggal_mulai'])
-                    return results
+        raw_data = _https_get_text(url, timeout=5)
+        if raw_data is not None:
+            items = json.loads(raw_data)
+            if not isinstance(items, list):
+                return []
+
+            results = []
+            for idx, item in enumerate(items):
+                raw_date = item.get('date', '')
+                nama_lokal = _clean_text(item.get('localName', '') or item.get('name', ''))
+                norm_date = _normalize_date_str(raw_date)
+                if not norm_date or not nama_lokal:
+                    continue
+
+                is_cuti = 'cuti bersama' in nama_lokal.lower()
+                kategori = "cuti_bersama" if is_cuti else "libur_nasional"
+
+                results.append({
+                    "id": f"nager_{norm_date}_{idx}",
+                    "nama": nama_lokal,
+                    "kategori": kategori,
+                    "tanggal_mulai": norm_date,
+                    "tanggal_selesai": norm_date,
+                    "tipe_hari": "libur",
+                    "keterangan": f"Kalender Resmi Internasional (Nager.Date API - {nama_lokal})",
+                    "is_active": True,
+                    "is_builtin": True,
+                    "lampiran_surat": None,
+                    "nama_file_surat": None,
+                    "sumber": "Nager.Date API (GitHub 1.500+ Stars)"
+                })
+            if results:
+                results.sort(key=lambda x: x['tanggal_mulai'])
+                return results
     except Exception as e:
         logger.warning(f"Gagal mengambil hari libur dari Nager.Date untuk tahun {year}: {e}")
     return []
@@ -325,42 +340,40 @@ def _fetch_from_api_hari_libur(year: int) -> list:
     https://api-hari-libur.vercel.app/api?year={year}
     """
     url = f"https://api-hari-libur.vercel.app/api?year={year}"
-    req = urllib.request.Request(url, headers={'User-Agent': 'SMKN21-Absensi/2.0 (Windows)'})
     try:
-        with urllib.request.urlopen(req, timeout=5) as response:
-            if response.status == 200:
-                raw_data = response.read().decode('utf-8')
-                parsed = json.loads(raw_data)
-                items = parsed.get('data', []) if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
-                
-                results = []
-                for idx, item in enumerate(items):
-                    raw_date = item.get('date', '')
-                    raw_desc = _clean_text(item.get('description', '') or item.get('name', ''))
-                    norm_date = _normalize_date_str(raw_date)
-                    if not norm_date or not raw_desc:
-                        continue
-                    
-                    is_cuti = 'cuti bersama' in raw_desc.lower()
-                    kategori = "cuti_bersama" if is_cuti else "libur_nasional"
-                    
-                    results.append({
-                        "id": f"apilibur_{norm_date}_{idx}",
-                        "nama": raw_desc,
-                        "kategori": kategori,
-                        "tanggal_mulai": norm_date,
-                        "tanggal_selesai": norm_date,
-                        "tipe_hari": "libur",
-                        "keterangan": f"Kalender Resmi SKB 3 Menteri ({raw_desc})",
-                        "is_active": True,
-                        "is_builtin": True,
-                        "lampiran_surat": None,
-                        "nama_file_surat": None,
-                        "sumber": "api-hari-libur.vercel.app"
-                    })
-                if results:
-                    results.sort(key=lambda x: x['tanggal_mulai'])
-                    return results
+        raw_data = _https_get_text(url, timeout=5)
+        if raw_data is not None:
+            parsed = json.loads(raw_data)
+            items = parsed.get('data', []) if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
+
+            results = []
+            for idx, item in enumerate(items):
+                raw_date = item.get('date', '')
+                raw_desc = _clean_text(item.get('description', '') or item.get('name', ''))
+                norm_date = _normalize_date_str(raw_date)
+                if not norm_date or not raw_desc:
+                    continue
+
+                is_cuti = 'cuti bersama' in raw_desc.lower()
+                kategori = "cuti_bersama" if is_cuti else "libur_nasional"
+
+                results.append({
+                    "id": f"apilibur_{norm_date}_{idx}",
+                    "nama": raw_desc,
+                    "kategori": kategori,
+                    "tanggal_mulai": norm_date,
+                    "tanggal_selesai": norm_date,
+                    "tipe_hari": "libur",
+                    "keterangan": f"Kalender Resmi SKB 3 Menteri ({raw_desc})",
+                    "is_active": True,
+                    "is_builtin": True,
+                    "lampiran_surat": None,
+                    "nama_file_surat": None,
+                    "sumber": "api-hari-libur.vercel.app"
+                })
+            if results:
+                results.sort(key=lambda x: x['tanggal_mulai'])
+                return results
     except Exception as e:
         logger.warning(f"Gagal mengambil hari libur dari api-hari-libur untuk tahun {year}: {e}")
     return []
