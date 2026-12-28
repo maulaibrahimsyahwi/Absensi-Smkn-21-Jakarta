@@ -4,9 +4,11 @@ title = "Gitleaks Security Configuration - SMKN 21 Jakarta"
 useDefault = true
 
 [allowlist]
-description = "Template env contoh, laporan QA statis, patch reproduksi bug, dan fixture pengujian terisolasi"
+description = "Template env contoh, konfigurasi publik SonarQube, kunci localStorage UI, laporan QA statis, dan fixture pengujian terisolasi"
 paths = [
   '''(^|/)\.env\.example$''',
+  '''^README\.md$''',
+  '''^\.sonar-config\.json$''',
   '''^qa_mini_research/evidence/''',
   '''^qa_mini_research/patches/''',
   '''^qa_mini_research/tests/''',
@@ -16,4 +18,5 @@ paths = [
 regexes = [
   '''<REDACTED_DEV_VAPID_PRIVATE_KEY_PLACEHOLDER>''',
   '''postgresql://postgres:password@localhost:5432/absensi_smkn21''',
+  '''smkn21_[a-z0-9_]+''',
 ]
