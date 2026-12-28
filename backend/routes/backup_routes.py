@@ -392,7 +392,8 @@ def run_storage_cleanup():
             else:
                 cleaned_actions.append("Penyimpanan fisik lampiran bersih (tidak ada berkas orphan)")
         except Exception as e_orph:
-            cleaned_actions.append(f"Pembersihan berkas orphan dilewati ({str(e_orph)})")
+            logger.warning("Pembersihan berkas orphan dilewati karena kendala internal: %s", e_orph)
+            cleaned_actions.append("Pembersihan berkas orphan dilewati karena kendala sementara pada server")
 
     # 2b. Pembersihan akun alumni yang melewati masa retensi 3 bulan (90 hari)
     purged_alumni_count = 0
@@ -403,7 +404,8 @@ def run_storage_cleanup():
                 f"Menghapus {purged_alumni_count} akun alumni yang melewati retensi 3 bulan (90 hari)"
             )
     except Exception as e_alu:
-        cleaned_actions.append(f"Pembersihan akun alumni dilewati ({str(e_alu)})")
+        logger.warning("Pembersihan akun alumni dilewati karena kendala internal: %s", e_alu)
+        cleaned_actions.append("Pembersihan akun alumni dilewati karena kendala sementara pada server")
 
     # 3. PostgreSQL VACUUM ANALYZE
     if vacuum_db:
